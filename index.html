@@ -447,10 +447,15 @@ function speakText(text){
 async function sendMessage(){
  if(busy) return;
 
- const input=$("messageInput");
- const text=input.value.trim();
+ const input=$("messageInput"),text=input.value.trim();
 
- if(!text && !selectedImage && !selectedFileText) return;
+const imageIntent =
+  /^(нарисуй|изобрази|сгенерируй|draw|generate\s+(?:an?\s+)?image|создай|сделай картинку|сделай изображение)/i.test(text);
+
+if(generateMode || imageIntent){
+  await generateImage(text);
+  return;
+}
 
  if(!currentChat) makeChat();
  const chat=getChat();
