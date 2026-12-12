@@ -7,15 +7,17 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: "15mb" }));
 
-const API_KEY = process.env.GEMINI_API_KEY;
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const POLLINATIONS_API_KEY = process.env.POLLINATIONS_API_KEY;
 
 const CHAT_MODEL = "gemini-3.8-flash";
-const IMAGE_MODEL = "gemini-3.1-flash-image";
+const IMAGE_MODEL = "black-forest-labs/flux.1-schnell";
 
 app.get("/", (req, res) => {
   res.json({
     name: "GeniusAI",
-    status: "online"
+    status: "online",
+    imageGenerator: "Pollinations"
   });
 });
 
@@ -23,10 +25,13 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "online" });
 });
 
-// ОБЫЧНЫЙ AI-ЧАТ
+// ==========================
+// GEMINI CHAT
+// ==========================
+
 app.post("/api/chat", async (req, res) => {
   try {
-    if (!API_KEY) {
+    if (!GEMINI_API_KEY) {
       return res.status(500).json({
         error: "GEMINI_API_KEY не настроен в Render."
       });
@@ -41,26 +46,28 @@ app.post("/api/chat", async (req, res) => {
         }))
       : [];
 
-    // Обновляем последнее сообщение пользователя
     const last = contents[contents.length - 1];
 
     if (last && last.role === "user") {
-      last.parts = [{ text: String(message || "Посмотри на изображение.") }];
+      last.parts = [{
+        text: String(message || "Посмотри на изображение.")
+      }];
     } else {
       contents.push({
         role: "user",
-        parts: [{ text: String(message || "Посмотри на изображение.") }]
+        parts: [{
+          text: String(message || "Посмотри на изображение.")
+        }]
       });
     }
 
-    // Прикрепляем изображение, если пользователь отправил фото
     if (image && typeof image === "string" && image.startsWith("data:")) {
-      const match = image.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      const match = image.match(
+        /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/
+      );
 
       if (match) {
-        const userMessage = contents[contents.length - 1];
-
-        userMessage.parts.push({
+        contents[contents.length - 1].parts.push({
           inlineData: {
             mimeType: match[1],
             data: match[2]
@@ -70,7 +77,7 @@ app.post("/api/chat", async (req, res) => {
     }
 
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${CHAT_MODEL}:generateContent?key=${API_KEY}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${CHAT_MODEL}:generateContent?key=${GEMINI_API_KEY}`,
       {
         method: "POST",
         headers: {
@@ -79,7 +86,7 @@ app.post("/api/chat", async (req, res) => {
         body: JSON.stringify({
           systemInstruction: {
             parts: [{
-              text: "Ты GeniusAI — дружелюбный, умный и эмоциональный помощник. Отвечай на языке пользователя. Если пользователь пишет на узбекском, отвечай на узбекском. Если на русском — на русском. Не используй лишние звёздочки и украшения."
+              text: "Ты GeniusAI — дружелюбный и умный помощник. Отвечай на языке пользователя. Если пользователь пишет на узбекском, отвечай на узбекском. Если на русском — на русском."
             }]
           },
           contents,
@@ -94,9 +101,10 @@ app.post("/api/chat", async (req, res) => {
     const data = await response.json();
 
     if (!response.ok) {
-      console.error("Chat API error:", data);
+      console.error("Gemini error:", data);
+
       return res.status(response.status).json({
-        error: data.error?.message || "Ошибка Gemini Chat API."
+        error: data.error?.message || "Ошибка Gemini."
       });
     }
 
@@ -107,7 +115,7 @@ app.post("/api/chat", async (req, res) => {
 
     if (!reply) {
       return res.status(500).json({
-        error: "Модель не вернула текстовый ответ."
+        error: "Модель не вернула ответ."
       });
     }
 
@@ -115,22 +123,26 @@ app.post("/api/chat", async (req, res) => {
 
   } catch (error) {
     console.error("Chat error:", error);
+
     res.status(500).json({
-      error: error.message || "Ошибка сервера."
+      error: error.message || "Ошибка чата."
     });
   }
 });
 
-// ГЕНЕРАЦИЯ ИЗОБРАЖЕНИЙ
+// ==========================
+// POLLINATIONS IMAGE GENERATOR
+// ==========================
+
 app.post("/api/generate-image", async (req, res) => {
   try {
-    if (!API_KEY) {
-      return res.status(500).json({
-        error: "GEMINI_API_KEY не настроен в Render."
+    if (!POLLINATIONS_API_KEY) {
+      return res.status(503).json({
+        error: "Добавь POLLINATIONS_API_KEY в Render Environment."
       });
     }
 
-    const prompt = String(req.body.prompt || "").trim();
+    const prompt = String(req.body?.prompt || "").trim();
 
     if (!prompt) {
       return res.status(400).json({
@@ -140,89 +152,87 @@ app.post("/api/generate-image", async (req, res) => {
 
     if (prompt.length > 2000) {
       return res.status(400).json({
-        error: "Описание слишком длинное. Максимум 2000 символов."
+        error: "Максимум 2000 символов."
       });
     }
 
-    console.log("Image generation started:", prompt);
+    console.log("Pollinations image request:", prompt);
 
-    const response = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/interactions",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": API_KEY
-        },
-        body: JSON.stringify({
-          model: IMAGE_MODEL,
+    const url =
+      "https://gen.pollinations.ai/image/" +
+      encodeURIComponent(prompt) +
+      "?model=" +
+      encodeURIComponent(IMAGE_MODEL);
 
-          input: "Create an actual image based on this description: " + prompt,
+    const response = await fetch(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${POLLINATIONS_API_KEY}`
+      },
+      signal: AbortSignal.timeout(120000)
+    });
 
-          response_format: {
-            type: "image",
-            mime_type: "image/png",
-            aspect_ratio: "16:9",
-            image_size: "1K"
-          }
-        })
-      }
-    );
+    const contentType = response.headers.get("content-type") || "";
 
-    const data = await response.json();
+    if (!response.ok || !contentType.startsWith("image/")) {
+      const errorText = await response.text();
 
-    if (!response.ok) {
-      console.error("Image API error:", data);
+      console.error("Pollinations error:", errorText.slice(0, 2000));
 
-      return res.status(response.status).json({
-        error: data.error?.message || "Gemini не смог создать изображение."
+      let errorMessage = "Pollinations не смог создать изображение.";
+
+      try {
+        const errorData = JSON.parse(errorText);
+        errorMessage =
+          errorData.error?.message ||
+          errorData.message ||
+          errorMessage;
+      } catch {}
+
+      return res.status(response.status || 502).json({
+        error: errorMessage
       });
     }
 
-    // Получаем изображение из ответа Gemini
-    let generatedImage = data.output_image;
+    const buffer = Buffer.from(await response.arrayBuffer());
 
-    // Дополнительный поиск в steps, если output_image отсутствует
-    if (!generatedImage?.data && Array.isArray(data.steps)) {
-      for (const step of data.steps) {
-        if (Array.isArray(step.content)) {
-          const found = step.content.find(
-            item => item.type === "image" && item.data
-          );
-
-          if (found) {
-            generatedImage = found;
-            break;
-          }
-        }
-      }
-    }
-
-    if (!generatedImage?.data) {
-      console.error("Gemini returned no image:", JSON.stringify(data).slice(0, 3000));
-
-      return res.status(500).json({
-        error: "Gemini ответил, но не вернул изображение. Проверь доступность модели и квоту API."
+    if (!buffer.length) {
+      return res.status(502).json({
+        error: "Сервис вернул пустое изображение."
       });
     }
 
-    const mimeType = generatedImage.mime_type || "image/png";
+    if (buffer.length > 10 * 1024 * 1024) {
+      return res.status(502).json({
+        error: "Изображение слишком большое."
+      });
+    }
 
-    console.log("Image generated successfully!");
+    const mimeType = contentType.split(";")[0];
+
+    console.log("Pollinations image generated!");
 
     return res.json({
-      reply: data.output_text || "Готово! 🎨",
-      image: `data:${mimeType};base64,${generatedImage.data}`
+      reply: "Готово! 🎨",
+      image: `data:${mimeType};base64,${buffer.toString("base64")}`
     });
 
   } catch (error) {
     console.error("Image generation error:", error);
 
-    res.status(500).json({
-      error: error.message || "Ошибка генерации изображения."
+    res.status(
+      error.name === "TimeoutError" ? 504 : 500
+    ).json({
+      error: error.name === "TimeoutError"
+        ? "Генерация заняла слишком много времени."
+        : error.message || "Ошибка генерации изображения."
     });
   }
 });
+
+// ==========================
+// START SERVER
+// ==========================
 
 const PORT = process.env.PORT || 3000;
 
