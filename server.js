@@ -39,29 +39,29 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    if (image && (
-      typeof image !== "string" ||
-      !/^data:image\/(jpeg|png|webp);base64,/.test(image) ||
-      image.length > 8 * 1024 * 1024
-    )) {
-      return res.status(400).json({
-        error: "Invalid image or image is too large"
-      });
+    if (image) {
+      if (
+        typeof image !== "string" ||
+        !/^data:image\/(jpeg|png|webp);base64,/.test(image) ||
+        image.length > 8 * 1024 * 1024
+      ) {
+        return res.status(400).json({
+          error: "Invalid image or image is too large"
+        });
+      }
     }
-
-    const model = image
-      ? "google/gemma-4-26b-a4b-it:free"
-      : "openrouter/free";
 
     const content = image
       ? [
           {
             type: "text",
-            text: message || "Опиши это изображение."
+            text: message || "Опиши эту фотографию подробно."
           },
           {
             type: "image_url",
-            image_url: { url: image }
+            image_url: {
+              url: image
+            }
           }
         ]
       : message;
@@ -75,7 +75,7 @@ app.post("/api/chat", async (req, res) => {
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          model,
+          model: "openrouter/free",
           messages: [
             {
               role: "user",
@@ -89,20 +89,26 @@ app.post("/api/chat", async (req, res) => {
     const data = await response.json();
 
     if (!response.ok) {
+      console.error("OpenRouter error:", data);
+
       return res.status(response.status).json({
         error: data.error?.message || "OpenRouter error"
       });
     }
 
+    const reply = data.choices?.[0]?.message?.content;
+
     res.json({
-      reply:
-        data.choices?.[0]?.message?.content ||
-        "Нет ответа от ИИ"
+      reply: typeof reply === "string"
+        ? reply
+        : "ИИ не прислал текстовый ответ."
     });
 
   } catch (error) {
+    console.error("Server error:", error);
+
     res.status(500).json({
-      error: error.message
+      error: "Ошибка сервера: " + error.message
     });
   }
 });
