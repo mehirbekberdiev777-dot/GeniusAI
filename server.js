@@ -139,7 +139,7 @@ app.post("/api/chat", async (req, res) => {
           "X-Title": "GeniusAI"
         },
         body: JSON.stringify({
-          model: "openrouter/free",
+          model: "nvidia/nemotron-3.5-lightning:free",
           temperature: 0.7,
           max_tokens: 1400,
           messages
