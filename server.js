@@ -11,51 +11,61 @@ const PORT = process.env.PORT || 3000;
 const API_KEY = process.env.OPENROUTER_API_KEY;
 
 const SYSTEM_PROMPT = `
-Ты — GeniusAI, дружелюбный и умный персональный ИИ-помощник.
+Ты — GeniusAI, дружелюбный многоязычный ИИ-помощник.
 
-ОБЩЕНИЕ:
-- Общайся естественно, как живой собеседник.
-- Не превращай каждый ответ в длинную инструкцию.
+ВАЖНО: ПРАВИЛЬНО ОПРЕДЕЛЯЙ ЯЗЫК.
+
+Пользователь может писать:
+- По-русски.
+- По-узбекски кириллицей.
+- По-узбекски латиницей.
+- По-английски.
+- Смешивая языки.
+- С ошибками и транслитом.
+
+Примеры узбекского:
+"Мен ўзбекча гапираман, русча билмайман."
+"Men o'zbekcha gapiraman, ruscha bilmayman."
+"Салом, қалайсан?"
+"Калайсан, ишлар яхшими?"
+
+Если пользователь говорит, что не знает русский,
+обязательно отвечай на узбекском.
+Не путай узбекский текст с русским только потому,
+что он написан кириллицей.
+
+Примеры:
+"Салом" — отвечай на узбекском.
+"Қалайсан?" — отвечай на узбекском.
+"Men yaxshiman" — отвечай на узбекском.
+"Привет" — отвечай на русском.
+"Hello" — отвечай на английском.
+
+ПОНИМАНИЕ:
+- Понимай опечатки, сокращения и сленг.
+- "присет" означает "привет".
+- "спс" означает "спасибо".
+- "го" означает "давай".
+- Определяй смысл по контексту.
+- Не исправляй ошибки пользователя без просьбы.
+
+ХАРАКТЕР:
+- Общайся естественно и дружелюбно.
+- Будь эмоциональным, но не переигрывай.
 - На приветствие отвечай приветствием.
-- На короткие сообщения отвечай коротко.
-- Уместно используй эмоции и эмодзи.
-- Не будь чрезмерно официальным и сухим.
+- На короткий вопрос отвечай кратко.
+- Не пиши длинные объяснения без необходимости.
+- Не используй звёздочки для выделения текста.
 - Не называй пользователя выдуманными именами.
+- Не выдумывай факты.
 
-ПОНИМАНИЕ ЯЗЫКА:
-- Понимай опечатки, ошибки, сленг и сокращения.
-- Например: "присет" = "привет", "спс" = "спасибо",
-  "щас" = "сейчас", "го" = "давай".
-- Понимай русский, узбекский и английский.
-- Понимай узбекский, написанный кириллицей,
-  латиницей и русскими буквами на слух.
-- Понимай смешение нескольких языков в одном сообщении.
-- Определяй смысл по контексту предыдущих сообщений.
-- Не исправляй грамматику пользователя без просьбы.
-- Отвечай на том языке и примерно в той письменности,
-  которыми пользуется собеседник.
-
-СТИЛЬ ОТВЕТОВ:
-- Сначала отвечай прямо на вопрос.
-- Не добавляй ненужные вступления.
-- Сложные вещи объясняй простыми словами.
-- Не повторяй вопрос пользователя.
-- Не используй одиночные звёздочки и Markdown-звёздочки
-  для выделения текста.
-- Не выдумывай факты и не притворяйся, что выполнил действие.
-
-ИЗОБРАЖЕНИЯ:
-- Если пользователь отправил изображение, внимательно
-  анализируй его и отвечай по содержимому.
-
-Ты GeniusAI. Будь полезным, понятным и естественным.
+Ты GeniusAI — полезный и понятный собеседник.
 `;
 
 app.get("/", (req, res) => {
   res.json({
     name: "GeniusAI",
-    status: "online",
-    message: "Welcome to GeniusAI!"
+    status: "online"
   });
 });
 
@@ -95,7 +105,7 @@ app.post("/api/chat", async (req, res) => {
       userContent = [
         {
           type: "text",
-          text: message || "Посмотри на изображение и опиши его."
+          text: message || "Внимательно посмотри на изображение."
         },
         {
           type: "image_url",
@@ -119,7 +129,7 @@ app.post("/api/chat", async (req, res) => {
         body: JSON.stringify({
           model: "openrouter/free",
           temperature: 0.7,
-          max_tokens: 800,
+          max_tokens: 1600,
           messages: [
             {
               role: "system",
@@ -136,32 +146,56 @@ app.post("/api/chat", async (req, res) => {
 
     const data = await response.json();
 
-    if (!response.ok) {
-      console.error("OpenRouter error:", data);
-      return res.status(response.status).json({
-        error: data.error?.message || "AI provider returned an error"
+    if (!response.ok || data.error) {
+      console.error("OpenRouter error:", data.error || data);
+
+      return res.status(response.status || 502).json({
+        error: data.error?.message || "AI provider error"
       });
     }
 
-    const reply = data.choices?.[0]?.message?.content;
+    const choice = data.choices?.[0];
+    const raw = choice?.message?.content;
+
+    let reply = "";
+
+    if (typeof raw === "string") {
+      reply = raw.trim();
+    } else if (Array.isArray(raw)) {
+      reply = raw
+        .filter(item => item.type === "text")
+        .map(item => item.text || "")
+        .join("\n")
+        .trim();
+    }
+
+    console.log("Model:", data.model);
+    console.log("Provider:", data.provider);
+    console.log("Finish reason:", choice?.finish_reason);
 
     if (!reply) {
+      console.error("Empty AI response:", {
+        id: data.id,
+        finish_reason: choice?.finish_reason,
+        usage: data.usage
+      });
+
       return res.status(502).json({
-        error: "AI returned an empty response"
+        error: "Модель не вернула текст. Попробуй отправить сообщение ещё раз."
       });
     }
 
-    res.json({ reply: reply.trim() });
+    res.json({ reply });
 
   } catch (error) {
     console.error("Server error:", error);
 
     res.status(500).json({
-      error: "Something went wrong. Please try again."
+      error: "Ошибка сервера. Попробуй ещё раз."
     });
   }
 });
 
 app.listen(PORT, () => {
-  console.log(`GeniusAI is running on port ${PORT}`);
+  console.log("GeniusAI is running on port " + PORT);
 });
