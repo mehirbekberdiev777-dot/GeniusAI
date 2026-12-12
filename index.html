@@ -1,332 +1,922 @@
-<!DOCTYPE html>  <html lang="ru">  
-<head>  
-<meta charset="UTF-8">  
-<meta name="viewport" content="width=device-width, initial-scale=1">  
-<meta name="theme-color" content="#171717">  
-<title>GeniusAI</title>  
-<style>  
-*{box-sizing:border-box}  
-body{margin:0;background:#171717;color:#f5f5f5;font-family:Arial,sans-serif;height:100dvh;overflow:hidden}  
-button,input,textarea{font:inherit}  
-button{cursor:pointer;color:inherit}  
-.app{display:flex;height:100dvh}  
-.sidebar{width:270px;background:#101010;padding:15px;display:flex;flex-direction:column;gap:12px;border-right:1px solid #292929;flex-shrink:0}  
-.logo{font-size:23px;font-weight:bold;padding:10px}  
-.new-chat,.side-btn{border:1px solid #333;background:#202020;padding:12px;border-radius:10px;text-align:left}  
-.new-chat:hover,.side-btn:hover,.tool-btn:hover{background:#303030}  
-.search{width:100%;background:#202020;color:white;border:1px solid #333;padding:11px;border-radius:9px;outline:none}  
-.chat-list{overflow:auto;flex:1}  
-.chat-item{display:flex;align-items:center;gap:5px;padding:10px;border-radius:9px;margin:4px 0;cursor:pointer;color:#ddd}  
-.chat-item:hover,.chat-item.active{background:#292929}  
-.chat-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}  
-.chat-menu{border:0;background:transparent;color:#aaa;font-size:18px}  
-.main{flex:1;min-width:0;display:flex;flex-direction:column}  
-.header{height:58px;border-bottom:1px solid #292929;display:flex;align-items:center;padding:0 18px;gap:12px}  
-.header-title{font-weight:bold;font-size:18px}  
-.menu-toggle{display:none;background:none;border:0;font-size:23px}  
-.messages{flex:1;overflow:auto;padding:25px 16px 150px;display:flex;flex-direction:column;gap:22px}  
-.welcome{margin:auto;text-align:center;color:#eee}  
-.welcome h1{font-size:30px}  
-.welcome p{color:#aaa}  
-.message{width:100%;max-width:780px;margin:0 auto;line-height:1.65;overflow-wrap:anywhere}  
-.user-message{margin-left:auto;background:#303030;padding:12px 16px;border-radius:18px;max-width:min(78%,650px);white-space:pre-wrap}  
-.bot-message{padding:2px 4px}  
-.message-image{display:block;max-width:min(420px,100%);max-height:420px;border-radius:12px;margin:12px 0;object-fit:contain}  
-.message-actions{display:flex;gap:8px;margin-top:8px}  
-.action-btn{background:transparent;border:0;color:#999;padding:6px;border-radius:7px}  
-.action-btn:hover{background:#303030;color:white}  
-.composer-wrap{position:absolute;bottom:0;left:270px;right:0;padding:15px 18px 20px;background:linear-gradient(transparent,#171717 20%)}  
-.composer{max-width:800px;margin:auto;background:#252525;border:1px solid #414141;border-radius:24px;padding:10px 12px}  
-#messageInput{display:block;width:100%;resize:none;min-height:42px;max-height:150px;background:transparent;border:0;color:white;outline:none;padding:9px;font-size:16px}  
-.tools{display:flex;align-items:center;gap:7px}  
-.tool-btn{width:39px;height:39px;border:0;border-radius:50%;background:transparent;display:grid;place-items:center}  
-.tool-btn svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}  
-.send-btn{margin-left:auto;background:#fff;color:#111;border:0;border-radius:50%;width:39px;height:39px;font-size:19px;font-weight:bold}  
-.preview{display:none;padding:8px 12px;position:relative}  
-.preview img{max-width:100px;max-height:100px;border-radius:9px}  
-.remove-preview{position:absolute;top:0;left:100px;border:0;border-radius:50%;background:#555;width:24px;height:24px}  
-.file-preview{font-size:13px;color:#ccc;padding:6px}  
-.plugin-panel{display:none;position:absolute;bottom:100px;left:20px;background:#252525;border:1px solid #444;padding:14px;border-radius:14px;width:230px;z-index:5}  
-.plugin-panel button{display:block;width:100%;text-align:left;background:#333;border:0;padding:11px;border-radius:8px;margin-top:8px}  
-.plugin-panel input{width:100%;margin-top:8px;background:#171717;border:1px solid #555;color:white;padding:9px;border-radius:8px}  
-@media(max-width:700px){  
-.sidebar{position:fixed;z-index:20;top:0;bottom:0;left:-280px;transition:left .2s}  
-.sidebar.open{left:0}  
-.overlay.show{display:block;position:fixed;inset:0;background:#0009;z-index:10}  
-.menu-toggle{display:block}  
-.composer-wrap{left:0;padding:10px 9px 15px}  
-.messages{padding:20px 12px 140px}  
-.user-message{max-width:90%}  
-}  
-.overlay{display:none}  
-</style>  
-</head>  
-<body>  
-<div class="app">  
-<aside class="sidebar" id="sidebar">  
-<div class="logo">✦ GeniusAI</div>  
-<button class="new-chat" id="newChat">＋ Новый чат</button>  
-<input class="search" id="searchInput" placeholder="Поиск чатов...">  
-<div class="chat-list" id="chatList"></div>  
-<div style="color:#777;font-size:12px;padding:8px">GeniusAI · Personal assistant</div>  
-</aside>  
-<div class="overlay" id="overlay"></div>  
-<main class="main">  
-<header class="header">  
-<button class="menu-toggle" id="menuToggle">☰</button>  
-<div class="header-title">GeniusAI</div>  
-</header>  
-<section class="messages" id="messages"></section>  
-<div class="composer-wrap">  
-<div class="composer">  
-<div class="preview" id="preview">  
-<img id="previewImg" alt="Предпросмотр">  
-<button class="remove-preview" id="removeImage">×</button>  
-</div>  
-<div class="file-preview" id="filePreview"></div>  
-<textarea id="messageInput" rows="1" placeholder="Напиши сообщение..."></textarea>  
-<div class="tools">  
-<button class="tool-btn" id="imageButton" title="Изображение">  
-<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>  
-</button>  
-<button class="tool-btn" id="cameraButton" title="Камера">  
-<svg viewBox="0 0 24 24"><path d="M14 4H10L8 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-4z"/><circle cx="12" cy="14" r="3"/></svg>  
-</button>  
-<button class="tool-btn" id="fileButton" title="Файл">  
-<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg>  
-</button>  
-<button class="tool-btn" id="pluginButton" title="Плагины">  
-<svg viewBox="0 0 24 24"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48 2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48 2.83-2.83"/><circle cx="12" cy="12" r="4"/></svg>  
-</button>  
-<button class="tool-btn" id="micButton" title="Микрофон">  
-<svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg>  
-</button>  
-<button class="send-btn" id="sendButton" title="Отправить">↑</button>  
-</div>  
-</div>  
-<div style="text-align:center;color:#777;font-size:11px;margin-top:9px">GeniusAI может ошибаться. Проверяй важную информацию.</div>  
-</div>  
-</main>  
-</div>  
-<input type="file" id="imageInput" accept="image/png,image/jpeg,image/webp" hidden>  
-<input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>  
-<input type="file" id="fileInput" accept=".txt,.md,.csv,text/plain,text/markdown,text/csv" hidden>  
-<div class="plugin-panel" id="pluginPanel">  
-<b>Плагины GeniusAI</b>  
-<button id="calculatorButton">🧮 Калькулятор</button>  
-<input id="calculatorInput" placeholder="Например: 25 * (4 + 2)">  
-<button id="calculateButton">Посчитать</button>  
-<div id="calculatorResult" style="margin-top:10px;font-size:14px"></div>  
-<p style="font-size:12px;color:#aaa">Внешние плагины появятся после подключения серверной системы.</p>  
-</div>  
-<script>  
-const API_URL="https://geniusai-shgw.onrender.com/api/chat";  
-const IMAGE_API_URL="https://geniusai-shgw.onrender.com/api/generate-image";  
-const STORAGE="geniusai_chats_v2";  
-const $=id=>document.getElementById(id);  let chats=[];
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#171717">
+<title>GeniusAI</title>
+
+<style>
+*{box-sizing:border-box}
+:root{
+  --bg:#171717;
+  --panel:#212121;
+  --panel2:#292929;
+  --border:#383838;
+  --text:#f5f5f5;
+  --muted:#999;
+}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:Arial,sans-serif;
+  height:100dvh;
+  overflow:hidden;
+}
+button,input,textarea{font:inherit}
+button{cursor:pointer;color:inherit}
+.app{display:flex;height:100dvh}
+
+/* SIDEBAR */
+.sidebar{
+  width:270px;
+  background:#101010;
+  border-right:1px solid var(--border);
+  padding:15px;
+  display:flex;
+  flex-direction:column;
+  gap:13px;
+  flex-shrink:0;
+}
+.logo{
+  font-size:24px;
+  font-weight:bold;
+  padding:9px;
+  letter-spacing:-1px;
+}
+.logo span{color:#aaa}
+.new-chat,.search{
+  width:100%;
+  border:1px solid var(--border);
+  background:var(--panel);
+  color:white;
+  padding:12px;
+  border-radius:11px;
+}
+.search{outline:none}
+.chat-list{overflow:auto;flex:1}
+.chat-item{
+  display:flex;
+  align-items:center;
+  padding:11px;
+  border-radius:9px;
+  gap:8px;
+  cursor:pointer;
+  color:#ddd;
+}
+.chat-item:hover,.chat-item.active{background:#292929}
+.chat-title{
+  flex:1;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.chat-menu{
+  border:0;
+  background:transparent;
+  color:#aaa;
+  font-size:19px;
+}
+.sidebar-bottom{
+  color:#777;
+  font-size:12px;
+  padding:8px;
+}
+
+/* MAIN */
+.main{
+  flex:1;
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+}
+.header{
+  height:60px;
+  border-bottom:1px solid var(--border);
+  display:flex;
+  align-items:center;
+  padding:0 20px;
+  gap:14px;
+  flex-shrink:0;
+}
+.menu-toggle{
+  display:none;
+  background:transparent;
+  border:0;
+  font-size:23px;
+}
+.header-title{font-size:18px;font-weight:bold}
+.status{
+  margin-left:auto;
+  color:#999;
+  font-size:12px;
+}
+.messages{
+  flex:1;
+  overflow-y:auto;
+  padding:28px 16px 160px;
+  display:flex;
+  flex-direction:column;
+  gap:25px;
+}
+.welcome{
+  margin:auto;
+  text-align:center;
+}
+.welcome h1{font-size:31px;margin-bottom:10px}
+.welcome p{color:var(--muted)}
+.message{
+  width:100%;
+  max-width:790px;
+  margin:0 auto;
+  line-height:1.65;
+  overflow-wrap:anywhere;
+}
+.user-message{
+  margin-left:auto;
+  max-width:min(85%,650px);
+  width:max-content;
+  background:#303030;
+  padding:12px 16px;
+  border-radius:18px;
+  white-space:pre-wrap;
+}
+.bot-message{padding:3px 4px}
+.message-image{
+  display:block;
+  max-width:min(520px,100%);
+  max-height:520px;
+  object-fit:contain;
+  border-radius:14px;
+  margin:14px 0;
+  background:#252525;
+}
+.image-download{
+  display:inline-block;
+  color:#bbb;
+  font-size:14px;
+  text-decoration:none;
+  margin:5px 0;
+}
+.image-download:hover{color:white}
+.message-actions{
+  display:flex;
+  gap:7px;
+  margin-top:9px;
+}
+.action-btn{
+  display:grid;
+  place-items:center;
+  width:34px;
+  height:34px;
+  background:transparent;
+  border:0;
+  border-radius:8px;
+  color:#999;
+}
+.action-btn:hover{background:#303030;color:white}
+.action-btn svg{width:18px;height:18px}
+pre{
+  background:#252525;
+  padding:13px;
+  border-radius:10px;
+  overflow:auto;
+  white-space:pre-wrap;
+}
+
+/* COMPOSER */
+.composer-wrap{
+  position:absolute;
+  bottom:0;
+  left:270px;
+  right:0;
+  padding:15px 18px 18px;
+  background:linear-gradient(transparent,var(--bg) 18%);
+}
+.composer{
+  max-width:800px;
+  margin:auto;
+  background:#252525;
+  border:1px solid #414141;
+  border-radius:24px;
+  padding:10px 12px;
+}
+#messageInput{
+  width:100%;
+  display:block;
+  min-height:43px;
+  max-height:150px;
+  resize:none;
+  border:0;
+  outline:none;
+  background:transparent;
+  color:white;
+  padding:10px;
+  font-size:16px;
+}
+.tools{display:flex;align-items:center;gap:7px}
+.tool-btn{
+  width:39px;
+  height:39px;
+  border:0;
+  background:transparent;
+  border-radius:50%;
+  display:grid;
+  place-items:center;
+  color:#ddd;
+}
+.tool-btn:hover{background:#383838}
+.tool-btn svg{
+  width:21px;
+  height:21px;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.8;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+.send-btn{
+  margin-left:auto;
+  width:39px;
+  height:39px;
+  border:0;
+  border-radius:50%;
+  background:white;
+  color:#111;
+  font-size:22px;
+  font-weight:bold;
+}
+.send-btn:disabled{opacity:.5}
+.preview{display:none;padding:8px 12px}
+.preview img{
+  max-width:110px;
+  max-height:100px;
+  border-radius:9px;
+}
+.remove-preview{
+  border:0;
+  background:#555;
+  border-radius:50%;
+  width:24px;
+  height:24px;
+  vertical-align:top;
+}
+.hint{
+  text-align:center;
+  color:#777;
+  font-size:11px;
+  margin-top:9px;
+}
+.loading{color:#aaa;font-style:italic}
+
+/* MOBILE */
+.overlay{display:none}
+@media(max-width:700px){
+  .sidebar{
+    position:fixed;
+    z-index:20;
+    top:0;bottom:0;left:-280px;
+    transition:left .2s;
+  }
+  .sidebar.open{left:0}
+  .overlay.show{
+    display:block;
+    position:fixed;
+    inset:0;
+    background:#0009;
+    z-index:10;
+  }
+  .menu-toggle{display:block}
+  .composer-wrap{left:0;padding:10px 9px 14px}
+  .messages{padding:20px 12px 145px}
+  .user-message{max-width:92%}
+}
+</style>
+</head>
+
+<body>
+<div class="app">
+
+<aside class="sidebar" id="sidebar">
+  <div class="logo">✦ Genius<span>AI</span></div>
+  <button class="new-chat" id="newChat">＋ Новый чат</button>
+  <input class="search" id="searchInput" placeholder="Поиск чатов...">
+  <div class="chat-list" id="chatList"></div>
+  <div class="sidebar-bottom">GeniusAI · Personal AI Assistant</div>
+</aside>
+
+<div class="overlay" id="overlay"></div>
+
+<main class="main">
+  <header class="header">
+    <button class="menu-toggle" id="menuToggle">☰</button>
+    <div class="header-title">GeniusAI</div>
+    <div class="status">● Online</div>
+  </header>
+
+  <section class="messages" id="messages"></section>
+
+  <div class="composer-wrap">
+    <div class="composer">
+      <div class="preview" id="preview">
+        <img id="previewImg" alt="Предпросмотр">
+        <button class="remove-preview" id="removeImage">×</button>
+      </div>
+
+      <textarea id="messageInput" rows="1"
+        placeholder="Спроси что-нибудь..."></textarea>
+
+      <div class="tools">
+
+        <button class="tool-btn" id="imageButton" title="Прикрепить фото">
+          <svg viewBox="0 0 24 24">
+            <rect x="3" y="3" width="18" height="18" rx="3"/>
+            <circle cx="8.5" cy="8.5" r="1.5"/>
+            <path d="m21 15-5-5L5 21"/>
+          </svg>
+        </button>
+
+        <button class="tool-btn" id="cameraButton" title="Камера">
+          <svg viewBox="0 0 24 24">
+            <path d="M14 4H10L8 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-4z"/>
+            <circle cx="12" cy="14" r="3"/>
+          </svg>
+        </button>
+
+        <button class="tool-btn" id="fileButton" title="Файл">
+          <svg viewBox="0 0 24 24">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <path d="M14 2v6h6M8 13h8M8 17h8"/>
+          </svg>
+        </button>
+
+        <button class="tool-btn" id="micButton" title="Голосовой ввод">
+          <svg viewBox="0 0 24 24">
+            <rect x="9" y="2" width="6" height="13" rx="3"/>
+            <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/>
+          </svg>
+        </button>
+
+        <button class="send-btn" id="sendButton">↑</button>
+      </div>
+    </div>
+    <div class="hint">GeniusAI может ошибаться. Проверяй важную информацию.</div>
+  </div>
+</main>
+</div>
+
+<input type="file" id="imageInput" accept="image/*" hidden>
+<input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
+<input type="file" id="fileInput" accept=".txt,.md,.csv" hidden>
+
+<script>
+/* SERVER */
+const API_URL="https://geniusai-shgw.onrender.com/api/chat";
+const IMAGE_API_URL="https://geniusai-shgw.onrender.com/api/generate-image";
+const STORAGE_KEY="geniusai_chats_v3";
+
+const $=id=>document.getElementById(id);
+
+let chats=[];
+let currentChat=null;
+let selectedImage=null;
+let selectedFileText="";
+let selectedFileName="";
+let busy=false;
+
 try{
-chats=JSON.parse(localStorage.getItem(STORAGE)||"[]");
-if(!Array.isArray(chats))chats=[];
+  chats=JSON.parse(localStorage.getItem(STORAGE_KEY)||"[]");
+  if(!Array.isArray(chats))chats=[];
 }catch(e){chats=[]}
 
-let currentChat=null,selectedImage=null,selectedFileText="",selectedFileName="",busy=false;
-
+/* STORAGE */
 function save(){
-try{localStorage.setItem(STORAGE,JSON.stringify(chats))}catch(e){}
+  try{
+    localStorage.setItem(STORAGE_KEY,JSON.stringify(chats));
+  }catch(e){
+    console.warn("Не удалось сохранить историю",e);
+  }
 }
+
+function getChat(){
+  return chats.find(c=>c.id===currentChat);
+}
+
 function makeChat(){
-const chat={id:Date.now().toString(),title:"Новый чат",messages:[],updated:Date.now()};
-chats.unshift(chat);currentChat=chat.id;save();renderAll();
+  const chat={
+    id:Date.now().toString(),
+    title:"Новый чат",
+    messages:[],
+    updated:Date.now()
+  };
+  chats.unshift(chat);
+  currentChat=chat.id;
+  save();
+  renderAll();
 }
-function getChat(){return chats.find(c=>c.id===currentChat)}
-function renderAll(){renderChatList();renderMessages()}
+
+/* SIDEBAR */
 function renderChatList(){
-const list=$("chatList"),query=$("searchInput").value.toLowerCase();
-list.innerHTML="";
-chats.filter(c=>(c.title||"").toLowerCase().includes(query)).forEach(chat=>{
-const item=document.createElement("div");item.className="chat-item"+(chat.id===currentChat?" active":"");
-const title=document.createElement("span");title.className="chat-title";title.textContent=chat.title;
-title.onclick=()=>{currentChat=chat.id;renderAll();closeSidebar()};
-const menu=document.createElement("button");menu.className="chat-menu";menu.textContent="⋯";
-menu.onclick=e=>{
-e.stopPropagation();
-const choice=prompt("Напиши: rename — переименовать, delete — удалить");
-if(choice==="rename"){const name=prompt("Новое название:",chat.title);if(name&&name.trim()){chat.title=name.trim();save();renderChatList()}}
-if(choice==="delete"&&confirm("Удалить этот чат?")){chats=chats.filter(c=>c.id!==chat.id);if(currentChat===chat.id)currentChat=null;save();renderAll()}
-};
-item.append(title,menu);list.appendChild(item);
-});
+  const list=$("chatList");
+  const query=$("searchInput").value.toLowerCase();
+  list.innerHTML="";
+
+  chats.filter(c=>(c.title||"").toLowerCase().includes(query))
+  .forEach(chat=>{
+    const item=document.createElement("div");
+    item.className="chat-item"+(chat.id===currentChat?" active":"");
+
+    const title=document.createElement("span");
+    title.className="chat-title";
+    title.textContent=chat.title;
+    title.onclick=()=>{
+      currentChat=chat.id;
+      renderAll();
+      closeSidebar();
+    };
+
+    const menu=document.createElement("button");
+    menu.className="chat-menu";
+    menu.textContent="⋯";
+
+    menu.onclick=e=>{
+      e.stopPropagation();
+      const choice=prompt("Напиши rename или delete");
+
+      if(choice==="rename"){
+        const name=prompt("Новое название",chat.title);
+        if(name&&name.trim()){
+          chat.title=name.trim();
+          save();
+          renderChatList();
+        }
+      }
+
+      if(choice==="delete"&&confirm("Удалить чат?")){
+        chats=chats.filter(c=>c.id!==chat.id);
+        if(currentChat===chat.id)currentChat=null;
+        save();
+        renderAll();
+      }
+    };
+
+    item.append(title,menu);
+    list.appendChild(item);
+  });
 }
+
+/* TEXT FORMATTING */
+function escapeHTML(value){
+  return String(value||"").replace(/[&<>"']/g,ch=>({
+    "&":"&amp;","<":"&lt;",">":"&gt;",
+    '"':"&quot;","'":"&#39;"
+  }[ch]));
+}
+
+function formatText(value){
+  let text=escapeHTML(value);
+
+  text=text.replace(/```([\s\S]*?)```/g,
+    "<pre>$1</pre>");
+
+  text=text.replace(/`([^`]+)`/g,
+    "<code>$1</code>");
+
+  text=text.replace(/\*\*(.*?)\*\*/g,
+    "<strong>$1</strong>");
+
+  return text.replace(/\n/g,"<br>");
+}
+
+/* COPY ICON — LUCIDE STYLE */
+const COPY_ICON=`
+<svg viewBox="0 0 24 24" fill="none"
+stroke="currentColor" stroke-width="1.8"
+stroke-linecap="round" stroke-linejoin="round">
+<rect x="8" y="8" width="13" height="13" rx="2"/>
+<path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>
+</svg>`;
+
+const SPEAKER_ICON=`
+<svg viewBox="0 0 24 24" fill="none"
+stroke="currentColor" stroke-width="1.8"
+stroke-linecap="round" stroke-linejoin="round">
+<path d="M11 5 6 9H2v6h4l5 4z"/>
+<path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+<path d="M19 5a10 10 0 0 1 0 14"/>
+</svg>`;
+
+/* RENDER MESSAGES */
 function renderMessages(){
-const box=$("messages");box.innerHTML="";
-const chat=getChat();
-if(!chat||!chat.messages.length){
-const welcome=document.createElement("div");welcome.className="welcome";
-welcome.innerHTML="<h1>Чем могу помочь?</h1><p>Спроси меня о чём угодно.</p>";
-box.appendChild(welcome);return;
+  const box=$("messages");
+  box.innerHTML="";
+
+  const chat=getChat();
+
+  if(!chat||!chat.messages.length){
+    const welcome=document.createElement("div");
+    welcome.className="welcome";
+    welcome.innerHTML="<h1>Чем могу помочь?</h1><p>Твой личный AI-помощник.</p>";
+    box.appendChild(welcome);
+    return;
+  }
+
+  chat.messages.forEach(msg=>{
+    const wrap=document.createElement("div");
+    wrap.className="message";
+
+    if(msg.role==="user"){
+      const bubble=document.createElement("div");
+      bubble.className="user-message";
+      bubble.textContent=msg.content;
+      wrap.appendChild(bubble);
+
+      if(msg.image){
+        const img=document.createElement("img");
+        img.src=msg.image;
+        img.className="message-image";
+        img.alt="Прикреплённое фото";
+        wrap.appendChild(img);
+      }
+    }else{
+      const content=document.createElement("div");
+      content.className="bot-message";
+      content.innerHTML=formatText(msg.content);
+      wrap.appendChild(content);
+
+      if(msg.generatedImage){
+        const img=document.createElement("img");
+        img.src=msg.generatedImage;
+        img.className="message-image";
+        img.alt="Изображение от GeniusAI";
+        img.loading="lazy";
+        wrap.appendChild(img);
+
+        const link=document.createElement("a");
+        link.href=msg.generatedImage;
+        link.download="geniusai-image.png";
+        link.target="_blank";
+        link.rel="noopener";
+        link.className="image-download";
+        link.textContent="⬇ Скачать изображение";
+        wrap.appendChild(link);
+      }
+
+      const actions=document.createElement("div");
+      actions.className="message-actions";
+
+      const copy=document.createElement("button");
+      copy.className="action-btn";
+      copy.title="Копировать";
+      copy.innerHTML=COPY_ICON;
+      copy.onclick=()=>copyText(msg.content,copy);
+
+      const speak=document.createElement("button");
+      speak.className="action-btn";
+      speak.title="Озвучить";
+      speak.innerHTML=SPEAKER_ICON;
+      speak.onclick=()=>speakText(msg.content);
+
+      actions.append(copy,speak);
+      wrap.appendChild(actions);
+    }
+
+    box.appendChild(wrap);
+  });
+
+  box.scrollTop=box.scrollHeight;
 }
-chat.messages.forEach(msg=>{
-const wrap=document.createElement("div");wrap.className="message";
-if(msg.role==="user"){
-const bubble=document.createElement("div");bubble.className="user-message";bubble.textContent=msg.content;wrap.appendChild(bubble);
-if(msg.image){const img=document.createElement("img");img.src=msg.image;img.className="message-image";wrap.appendChild(img)}
-}else{
-const content=document.createElement("div");content.className="bot-message";content.innerHTML=formatText(msg.content);
-wrap.appendChild(content);
-if(msg.generatedImage){
-const img=document.createElement("img");img.src=msg.generatedImage;img.className="message-image";img.alt="Созданное изображение";wrap.appendChild(img);
-const link=document.createElement("a");link.href=msg.generatedImage;link.download="geniusai-image.png";link.textContent="⬇ Скачать изображение";link.style.color="#aaa";link.style.display="inline-block";link.style.marginTop="6px";wrap.appendChild(link);
+
+function renderAll(){
+  renderChatList();
+  renderMessages();
 }
-const actions=document.createElement("div");actions.className="message-actions";
-const copy=document.createElement("button");copy.className="action-btn";copy.title="Копировать";copy.textContent="▢";copy.onclick=()=>copyText(msg.content);
-const speak=document.createElement("button");speak.className="action-btn";speak.title="Озвучить";speak.textContent="🔊";speak.onclick=()=>speakText(msg.content);
-actions.append(copy,speak);wrap.appendChild(actions);
+
+/* COPY */
+async function copyText(text,button){
+  try{
+    await navigator.clipboard.writeText(text);
+    button.style.color="#7bd88f";
+    setTimeout(()=>button.style.color="",1000);
+  }catch(e){
+    const area=document.createElement("textarea");
+    area.value=text;
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+  }
 }
-box.appendChild(wrap);
-});
-box.scrollTop=box.scrollHeight;
-}
-function escapeHTML(text){
-return String(text||"").replace(/[&<>"']/g,ch=>({"&":"&","<":"<",">":">",'"':""","'":"'"}[ch]));
-}
-function formatText(text){
-let safe=escapeHTML(text);
-safe=safe.replace(/([\s\S]*?)/g,"<pre style='white-space:pre-wrap;background:#252525;padding:12px;border-radius:10px;overflow:auto'>$1</pre>");
-safe=safe.replace(/([^]+)`/g,"<code>$1</code>");
-safe=safe.replace(/**(.*?)**/g,"<strong>$1</strong>");
-return safe.replace(/\n/g,"<br>");
-}
-function copyText(text){
-if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(text).then(()=>alert("Скопировано!")).catch(()=>fallbackCopy(text))}
-else fallbackCopy(text);
-}
-function fallbackCopy(text){
-const area=document.createElement("textarea");area.value=text;document.body.appendChild(area);area.select();document.execCommand("copy");area.remove();alert("Скопировано!");
-}
+
+/* VOICE OUTPUT */
 function speakText(text){
-if(!("speechSynthesis"in window)){alert("Озвучка не поддерживается браузером.");return}
-speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang=/[а-яё]/i.test(text)?"ru-RU":"uz-UZ";speechSynthesis.speak(u);
+  if(!("speechSynthesis" in window)){
+    alert("Озвучка не поддерживается браузером");
+    return;
+  }
+  speechSynthesis.cancel();
+  const utterance=new SpeechSynthesisUtterance(text);
+  utterance.lang="ru-RU";
+  speechSynthesis.speak(utterance);
 }
 
-function isImageRequest(text){
-const t=text.trim();
-if(/^(?:создай|сделай)\s+(?:план|список|таблицу|код|сайт|приложение|презентацию|игру|бота|текст|резюме)\b/i.test(t))return false;
-return /^(?:нарисуй|изобрази|сгенерируй|создай|draw\b|generate\s+(?:an?\s+)?image\b|сделай\s+(?:мне\s+)?(?:картинку|изображение|рисунок)\b)/i.test(t);
+/* VOICE INPUT */
+function startMic(){
+  const SpeechRecognition=
+    window.SpeechRecognition||window.webkitSpeechRecognition;
+
+  if(!SpeechRecognition){
+    alert("Голосовой ввод не поддерживается этим браузером");
+    return;
+  }
+
+  const recognition=new SpeechRecognition();
+  recognition.lang="ru-RU";
+  recognition.interimResults=false;
+
+  recognition.onresult=e=>{
+    $("messageInput").value+=e.results[0][0].transcript;
+    $("messageInput").focus();
+  };
+
+  recognition.onerror=()=>{
+    alert("Не удалось распознать речь");
+  };
+
+  recognition.start();
 }
 
-async function generateImage(prompt){
-if(busy)return;
-if(!currentChat)makeChat();
-const chat=getChat();
-chat.messages.push({role:"user",content:prompt});
-if(chat.messages.length===1)chat.title=prompt.slice(0,35);
-$("messageInput").value="";
-$("messageInput").style.height="42px";
-clearAttachments();save();renderAll();
-busy=true;$("sendButton").disabled=true;
-const loading=document.createElement("div");loading.className="message";loading.textContent="🎨 GeniusAI создаёт изображение...";$("messages").appendChild(loading);
-$("messages").scrollTop=$("messages").scrollHeight;
-try{
-const response=await fetch(IMAGE_API_URL,{
-method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt})
-});
-let data;
-try{data=await response.json()}catch(e){throw new Error("Сервер вернул некорректный ответ")}
-if(!response.ok)throw new Error(data.error||data.message||"Ошибка генерации");
-const image=data.image||data.generatedImage;
-if(!image)throw new Error(data.error||"Сервер не вернул изображение. Проверь серверный API.");
-chat.messages.push({role:"assistant",content:data.reply||"Готово! 🎨",generatedImage:image});
-}catch(error){
-chat.messages.push({role:"assistant",content:"Не удалось создать изображение 😕\n\n"+error.message});
-}finally{
-busy=false;$("sendButton").disabled=false;save();renderAll();
-}
-}
-
-async function sendMessage(){
-if(busy)return;
-const input=$("messageInput"),text=input.value.trim();
-if(!text&&!selectedImage&&!selectedFileText)return;
-if(isImageRequest(text)){await generateImage(text);return}
-if(!currentChat)makeChat();
-const chat=getChat();
-let message=text;
-if(selectedFileText)message+="\n\nСодержимое файла "+selectedFileName+":\n"+selectedFileText;
-const image=selectedImage;
-chat.messages.push({role:"user",content:text||(image?"Посмотри на изображение.":"Файл: "+selectedFileName),image:image||null});
-if(chat.messages.length===1)chat.title=(text||selectedFileName||"Новый чат").slice(0,35);
-const history=chat.messages.slice(-16).map(m=>({role:m.role,content:m.content}));
-input.value="";input.style.height="42px";clearAttachments();chat.updated=Date.now();save();renderAll();
-const loading=document.createElement("div");loading.className="message";loading.id="loading";loading.textContent="GeniusAI печатает...";$("messages").appendChild(loading);$("messages").scrollTop=$("messages").scrollHeight;
-busy=true;$("sendButton").disabled=true;
-try{
-const response=await fetch(API_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message,image,history})});
-const data=await response.json();
-if(!response.ok)throw new Error(data.error||data.message||"Ошибка сервера");
-const reply=data.reply||data.response||data.message;
-if(!reply)throw new Error("Модель не вернула ответ.");
-chat.messages.push({role:"assistant",content:String(reply)});
-}catch(error){
-chat.messages.push({role:"assistant",content:"Не получилось получить ответ 😕\n\n"+error.message+"\n\nПопробуй ещё раз."});
-}finally{
-busy=false;$("sendButton").disabled=false;save();renderAll();
-}
-}
+/* ATTACHMENTS */
 function clearAttachments(){
-selectedImage=null;selectedFileText="";selectedFileName="";
-$("preview").style.display="none";$("previewImg").src="";$("filePreview").textContent="";
-$("imageInput").value="";$("cameraInput").value="";$("fileInput").value="";
+  selectedImage=null;
+  selectedFileText="";
+  selectedFileName="";
+  $("preview").style.display="none";
+  $("previewImg").src="";
 }
-function loadImage(file){
-if(!file)return;
-if(!["image/jpeg","image/png","image/webp"].includes(file.type)){alert("Выбери фото JPG, PNG или WEBP.");return}
-if(file.size>710241024){alert("Фото слишком большое. Максимум 7 МБ.");return}
-const reader=new FileReader();reader.onload=()=>{selectedImage=reader.result;$("previewImg").src=selectedImage;$("preview").style.display="block"};reader.readAsDataURL(file);
+
+function chooseImage(file){
+  if(!file)return;
+
+  if(!file.type.startsWith("image/")){
+    alert("Выбери изображение");
+    return;
+  }
+
+  const reader=new FileReader();
+  reader.onload=()=>{
+    selectedImage=reader.result;
+    $("previewImg").src=selectedImage;
+    $("preview").style.display="block";
+  };
+  reader.readAsDataURL(file);
 }
+
 $("imageButton").onclick=()=>$("imageInput").click();
 $("cameraButton").onclick=()=>$("cameraInput").click();
 $("fileButton").onclick=()=>$("fileInput").click();
-$("imageInput").onchange=e=>loadImage(e.target.files[0]);
-$("cameraInput").onchange=e=>loadImage(e.target.files[0]);
-$("removeImage").onclick=()=>{selectedImage=null;$("preview").style.display="none";$("previewImg").src="";$("imageInput").value="";$("cameraInput").value=""};
-$("fileInput").onchange=async e=>{
-const file=e.target.files[0];if(!file)return;
-if(file.size>10241024){alert("Пока поддерживаются текстовые файлы до 1 МБ.");e.target.value="";return}
-try{selectedFileText=await file.text();selectedFileName=file.name;$("filePreview").textContent="📄 "+file.name+" — файл добавлен"}catch(error){alert("Не удалось прочитать файл.")}
-};
-$("sendButton").onclick=sendMessage;
-$("messageInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMessage()}});
-$("messageInput").addEventListener("input",e=>{e.target.style.height="42px";e.target.style.height=Math.min(e.target.scrollHeight,150)+"px"});
-$("newChat").onclick=()=>{makeChat();closeSidebar()};
-$("searchInput").oninput=renderChatList;
-$("micButton").onclick=()=>{
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-if(!SR){alert("Голосовой ввод не поддерживается этим браузером.");return}
-const recognition=new SR();recognition.lang="ru-RU";recognition.interimResults=false;
-recognition.onresult=e=>{$("messageInput").value+=" "+e.results[0][0].transcript};
-recognition.onerror=()=>alert("Не удалось распознать голос.");recognition.start();
-};
-$("pluginButton").onclick=()=>{const p=$("pluginPanel");p.style.display=p.style.display==="block"?"none":"block"};
-$("calculatorButton").onclick=()=>$("calculatorInput").focus();
-function calculateExpression(expression){
-const s=expression.replace(/\s/g,"");if(!s||!/^[0-9+-/().%]+$/.test(s))throw new Error("Проверь выражение.");
-let i=0;
-function number(){
-if(s[i]==="+"){i++;return number()}if(s[i]==="-"){i++;return -number()}
-if(s[i]==="("){i++;const v=add();if(s[i]!==")")throw new Error("Не хватает скобки.");i++;return v}
-const start=i;while(/[0-9.]/.test(s[i]||""))i++;if(start===i)throw new Error("Неверное выражение.");
-const v=Number(s.slice(start,i));if(!Number.isFinite(v))throw new Error("Неверное число.");return v;
-}
-function mul(){let v=number();while(s[i]===""||s[i]==="/"||s[i]==="%"){const op=s[i++],n=number();if(op==="")v*=n;if(op==="/")v/=n;if(op==="%")v%=n}return v}
-function add(){let v=mul();while(s[i]==="+"||s[i]==="-"){const op=s[i++],n=mul();v=op==="+"?v+n:v-n}return v}
-const result=add();if(i!==s.length||!Number.isFinite(result))throw new Error("Не удалось посчитать.");return result;
-}
-$("calculateButton").onclick=()=>{try{$("calculatorResult").textContent="Результат: "+calculateExpression($("calculatorInput").value)}catch(e){$("calculatorResult").textContent=e.message}};
-$("menuToggle").onclick=()=>{$("sidebar").classList.add("open");$("overlay").classList.add("show")};
-function closeSidebar(){$("sidebar").classList.remove("open");$("overlay").classList.remove("show")}
-$("overlay").onclick=closeSidebar;
-if(chats.length){currentChat=chats[0].id;renderAll()}else makeChat();
-</script>
 
-</body>  
-</html>
+$("imageInput").onchange=e=>chooseImage(e.target.files[0]);
+$("cameraInput").onchange=e=>chooseImage(e.target.files[0]);
+
+$("removeImage").onclick=()=>{
+  clearAttachments();
+  $("imageInput").value="";
+  $("cameraInput").value="";
+};
+
+$("fileInput").onchange=e=>{
+  const file=e.target.files[0];
+  if(!file)return;
+
+  const reader=new FileReader();
+  reader.onload=()=>{
+    selectedFileText=String(reader.result||"").slice(0,20000);
+    selectedFileName=file.name;
+    $("messageInput").placeholder="Файл прикреплён: "+file.name;
+  };
+  reader.readAsText(file);
+};
+
+/* IMAGE REQUEST DETECTION */
+function isImageRequest(text){
+  return /^(нарисуй|изобрази|сгенерируй|создай|сделай картинку|сделай изображение|сделай рисунок)\b/i
+    .test(text.trim());
+}
+
+/* GENERATE IMAGE */
+async function generateImage(prompt){
+  if(busy)return;
+  if(!currentChat)makeChat();
+
+  const chat=getChat();
+
+  chat.messages.push({
+    role:"user",
+    content:prompt
+  });
+
+  if(chat.messages.length===1){
+    chat.title=prompt.slice(0,35);
+  }
+
+  $("messageInput").value="";
+  $("messageInput").style.height="43px";
+  clearAttachments();
+
+  save();
+  renderAll();
+
+  busy=true;
+  $("sendButton").disabled=true;
+
+  const loading=document.createElement("div");
+  loading.className="message loading";
+  loading.textContent="🎨 GeniusAI создаёт изображение...";
+  $("messages").appendChild(loading);
+
+  try{
+    const response=await fetch(IMAGE_API_URL,{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({prompt})
+    });
+
+    const data=await response.json();
+
+    if(!response.ok){
+      throw new Error(data.error||"Ошибка генерации изображения");
+    }
+
+    const image=data.image||data.generatedImage;
+
+    if(!image){
+      throw new Error("Сервер не вернул изображение");
+    }
+
+    chat.messages.push({
+      role:"assistant",
+      content:data.reply||"Готово! 🎨",
+      generatedImage:image
+    });
+
+  }catch(error){
+    chat.messages.push({
+      role:"assistant",
+      content:"Не удалось создать изображение 😕\n\n"+error.message
+    });
+  }finally{
+    busy=false;
+    $("sendButton").disabled=false;
+    save();
+    renderAll();
+  }
+}
+
+/* NORMAL AI CHAT */
+async function sendMessage(){
+  if(busy)return;
+
+  const input=$("messageInput");
+  let text=input.value.trim();
+
+  if(selectedFileText){
+    text+="\n\nСодержимое файла "+selectedFileName+":\n"+selectedFileText;
+  }
+
+  if(!text&&!selectedImage)return;
+
+  if(text&&isImageRequest(text)){
+    await generateImage(text);
+    return;
+  }
+
+  if(!currentChat)makeChat();
+
+  const chat=getChat();
+
+  const userMessage={
+    role:"user",
+    content:text||"Посмотри это изображение",
+    image:selectedImage||null
+  };
+
+  chat.messages.push(userMessage);
+
+  if(chat.messages.length===1){
+    chat.title=(text||"Новое изображение").slice(0,35);
+  }
+
+  const imageForRequest=selectedImage;
+
+  input.value="";
+  input.style.height="43px";
+  clearAttachments();
+  $("fileInput").value="";
+
+  save();
+  renderAll();
+
+  busy=true;
+  $("sendButton").disabled=true;
+
+  const loading=document.createElement("div");
+  loading.className="message loading";
+  loading.textContent="GeniusAI думает...";
+  $("messages").appendChild(loading);
+
+  try{
+    const history=chat.messages.map(m=>({
+      role:m.role,
+      content:m.content
+    }));
+
+    const response=await fetch(API_URL,{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({
+        message:userMessage.content,
+        messages:history,
+        history:history,
+        image:imageForRequest
+      })
+    });
+
+    const data=await response.json();
+
+    if(!response.ok){
+      throw new Error(data.error||"Ошибка сервера");
+    }
+
+    const answer=
+      data.reply||
+      data.response||
+      data.text||
+      data.message||
+      data.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("\n")||
+      "Модель не вернула ответ. Попробуй ещё раз.";
+
+    chat.messages.push({
+      role:"assistant",
+      content:answer
+    });
+
+  }catch(error){
+    chat.messages.push({
+      role:"assistant",
+      content:"Не получилось получить ответ 😕\n\n"+error.message
+    });
+  }finally{
+    busy=false;
+    $("sendButton").disabled=false;
+    save();
+    renderAll();
+  }
+}
+
+/* EVENTS */
+$("sendButton").onclick=sendMessage;
+
+$("messageInput").addEventListener("keydown",e=>{
+  if(e.key==="Enter"&&!e.shiftKey){
+    e.preventDefault();
+    sendMessage();
+  }
+});
+
+$("messageInput").addEventListener("input",e=>{
+  e.target.style.height="43px";
+  e.target.style.height=Math.min(e.target.scrollHeight,150)+"px";
+});
+
+$("newChat").onclick=()=>{
+  makeChat();
+  closeSidebar();
+};
+
+$("searchInput").oninput=renderChatList;
+
+$("micButton").onclick=startMic;
+
+$("menuToggle").onclick=()=>{
+  $("sidebar").classList.add("open");
+  $("overlay").classList.add("show");
+};
+
+function closeSidebar(){
+  $("sidebar").classList.remove("open");
+  $("overlay").classList.remove("show");
+}
+
+$("overlay").onclick=closeSidebar;
+
+/* START */
+if(chats.length){
+  currentChat=chats[0].id;
+}
+renderAll();
+</script>
+</body>
+  </html>
