@@ -24,21 +24,32 @@ button{cursor:pointer}
 .main{flex:1;display:flex;flex-direction:column;min-width:0}
 .top{height:60px;display:flex;align-items:center;padding:0 18px;border-bottom:1px solid #303030;gap:12px}
 .top strong{font-size:19px}
-.icon{background:none;border:0;color:#eee;padding:8px;font-size:20px}
+.icon{background:none;border:0;color:#eee;padding:8px;display:flex;align-items:center;justify-content:center}
+.icon svg,.actions svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .messages{flex:1;overflow-y:auto;padding:25px 16px;display:flex;flex-direction:column;gap:20px}
 .welcome{text-align:center;margin:auto;color:#eee}
 .welcome h1{font-size:30px}
-.message{max-width:800px;width:100%;margin:0 auto;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
-.user{background:#292929;padding:13px 17px;border-radius:17px;width:fit-content;max-width:85%;margin-left:auto}
+.message{max-width:800px;width:100%;margin:0 auto;line-height:1.65;overflow-wrap:anywhere}
+.user{background:#292929;padding:13px 17px;border-radius:17px;width:fit-content;max-width:85%;margin-left:auto;white-space:pre-wrap}
 .bot{padding:8px 2px}
-.actions{display:flex;gap:12px;margin-top:9px}
-.actions button{background:none;border:0;color:#aaa;font-size:17px}
+.bot-content p{margin:8px 0}
+.bot-content h1,.bot-content h2,.bot-content h3{margin:18px 0 8px;line-height:1.3}
+.bot-content ul,.bot-content ol{padding-left:25px}
+.bot-content li{margin:5px 0}
+.bot-content pre{white-space:pre-wrap;background:#252525;padding:12px;border-radius:10px;overflow-x:auto}
+.bot-content code{background:#303030;padding:2px 5px;border-radius:4px}
+.bot-content pre code{background:none;padding:0}
+.message-image{display:block;max-width:min(280px,80%);max-height:280px;object-fit:contain;border-radius:13px;margin-top:9px}
+.actions{display:flex;gap:12px;margin-top:10px}
+.actions button{background:none;border:0;color:#aaa;padding:5px}
+.actions button:hover{color:white}
 .composer{width:100%;max-width:850px;margin:0 auto;padding:12px 15px 20px}
+#preview{max-width:110px;max-height:100px;border-radius:10px;display:none}
+#imageArea{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .inputbox{background:#262626;border:1px solid #444;border-radius:22px;padding:10px;display:flex;align-items:flex-end;gap:5px}
 #message{flex:1;background:none;border:0;outline:none;color:white;resize:none;min-height:30px;max-height:130px;padding:8px}
 .send{background:white;color:#111;border:0;border-radius:50%;width:38px;height:38px;font-size:20px}
 .small{color:#888;text-align:center;font-size:11px;margin-top:8px}
-#preview{max-width:100px;max-height:100px;border-radius:10px;display:none}
 .menu{display:none}
 @media(max-width:650px){
 .sidebar{position:fixed;z-index:5;left:-290px;top:0;bottom:0;transition:.2s}
@@ -59,25 +70,27 @@ button{cursor:pointer}
 
 <main class="main">
 <header class="top">
-<button class="icon menu" onclick="toggleMenu()">☰</button>
+<button class="icon menu" onclick="toggleMenu()">
+<svg viewBox="0 0 24 24" width="23" height="23"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" fill="none" stroke-width="1.8"/></svg>
+</button>
 <strong>GeniusAI</strong>
 </header>
 
-<section class="messages" id="messages">
-<div class="welcome" id="welcome">
-<h1>Привет! 👋</h1>
-<p>Чем я могу помочь сегодня?</p>
-</div>
-</section>
+<section class="messages" id="messages"></section>
 
 <div class="composer">
-<div id="imageArea"><img id="preview"><button id="removeImage" class="icon" style="display:none" onclick="clearImage()">×</button></div>
+<div id="imageArea">
+<img id="preview">
+<button id="removeImage" class="icon" style="display:none" onclick="clearImage()">×</button>
+</div>
 <div class="inputbox">
-<button class="icon" title="Добавить изображение" onclick="document.getElementById('file').click()"> <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></button>
+<button class="icon" title="Добавить изображение" onclick="document.getElementById('file').click()">
+<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+</button>
 <input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden>
 <textarea id="message" rows="1" placeholder="Напишите сообщение..."></textarea>
 <button class="icon" title="Голосовой ввод" onclick="voiceInput()">
-<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg>
+<svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg>
 </button>
 <button class="send" onclick="sendMessage()">↑</button>
 </div>
@@ -93,15 +106,45 @@ let chats=JSON.parse(localStorage.getItem(STORE)||"[]");
 let current=null;
 let imageData=null;
 
-function save(){localStorage.setItem(STORE,JSON.stringify(chats))}
+function save(){
+ try{
+  const compact=chats.map(c=>({...c,messages:c.messages.map(m=>({role:m.role,text:m.text}))}));
+  localStorage.setItem(STORE,JSON.stringify(compact));
+ }catch(e){console.log("Не удалось сохранить историю",e)}
+}
+
 function makeChat(){
  return {id:Date.now().toString()+Math.random().toString(16).slice(2),title:"Новый чат",messages:[],time:Date.now()};
 }
+
 function newChat(){
- const c=makeChat();chats.unshift(c);current=c.id;save();render();
+ const c=makeChat();
+ chats.unshift(c);current=c.id;save();render();
  document.getElementById("sidebar").classList.remove("open");
 }
+
 function activeChat(){return chats.find(c=>c.id===current)}
+
+function escapeHTML(s){
+ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+function formatText(text){
+ let s=escapeHTML(text);
+ s=s.replace(/```([\s\S]*?)```/g,"<pre><code>$1</code></pre>");
+ s=s.replace(/`([^`]+)`/g,"<code>$1</code>");
+ s=s.replace(/^### (.+)$/gm,"<h3>$1</h3>");
+ s=s.replace(/^## (.+)$/gm,"<h2>$1</h2>");
+ s=s.replace(/^# (.+)$/gm,"<h1>$1</h1>");
+ s=s.replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>");
+ s=s.replace(/__(.+?)__/g,"<strong>$1</strong>");
+ s=s.replace(/(^|[^*])\*([^*\n]+)\*/g,"$1<em>$2</em>");
+ s=s.replace(/(^|\n)[-•] (.+)/g,"$1<li>$2</li>");
+ s=s.replace(/(<li>[\s\S]*?<\/li>)/g,"<ul>$1</ul>");
+ s=s.replace(/\n/g,"<br>");
+ return s;
+}
+
 function render(){
  renderHistory();
  const area=document.getElementById("messages");
@@ -111,9 +154,10 @@ function render(){
   area.innerHTML='<div class="welcome"><h1>Привет! 👋</h1><p>Чем я могу помочь сегодня?</p></div>';
   return;
  }
- c.messages.forEach(m=>addBubble(m.role,m.text));
+ c.messages.forEach(m=>addBubble(m));
  area.scrollTop=area.scrollHeight;
 }
+
 function renderHistory(){
  const q=document.getElementById("search").value.toLowerCase();
  const list=document.getElementById("history");
@@ -125,44 +169,68 @@ function renderHistory(){
   name.className="chat-name";name.textContent=c.title;
   name.onclick=()=>{current=c.id;render();document.getElementById("sidebar").classList.remove("open")};
   const actions=document.createElement("div");actions.className="chat-actions";
-  const rename=document.createElement("button");rename.textContent="✎";
-  rename.title="Переименовать";
+  const rename=document.createElement("button");rename.textContent="✎";rename.title="Переименовать";
   rename.onclick=()=>{const n=prompt("Название чата:",c.title);if(n&&n.trim()){c.title=n.trim();save();renderHistory()}};
   const del=document.createElement("button");del.textContent="×";del.title="Удалить";
   del.onclick=()=>{if(confirm("Удалить этот чат?")){chats=chats.filter(x=>x.id!==c.id);if(current===c.id)current=null;if(!chats.length)newChat();else{current=chats[0].id;save();render()}}};
   actions.append(rename,del);item.append(name,actions);list.append(item);
  });
 }
-function addBubble(role,text){
+
+function addBubble(m){
  const area=document.getElementById("messages");
  const wrap=document.createElement("div");wrap.className="message";
  const bubble=document.createElement("div");
- bubble.className=role==="user"?"user":"bot";
- bubble.textContent=text;
+ bubble.className=m.role==="user"?"user":"bot";
+ if(m.role==="assistant"){
+  bubble.classList.add("bot-content");
+  bubble.innerHTML=formatText(m.text);
+ }else{
+  bubble.textContent=m.text||"";
+ }
  wrap.append(bubble);
- if(role==="assistant"){
+
+ if(m.image){
+  const img=document.createElement("img");
+  img.className="message-image";img.src=m.image;img.alt="Загруженное изображение";
+  wrap.append(img);
+ }
+
+ if(m.role==="assistant"){
   const actions=document.createElement("div");actions.className="actions";
-  const copy=document.createElement("button");copy.textContent="▢";copy.title="Копировать";
-  copy.onclick=()=>navigator.clipboard.writeText(bubble.textContent);
-  const speak=document.createElement("button");speak.textContent="🔊";speak.title="Озвучить";
-  speak.onclick=()=>{speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(bubble.textContent))};
+  const copy=document.createElement("button");copy.title="Копировать";
+  copy.innerHTML='<svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>';
+  copy.onclick=()=>navigator.clipboard.writeText(m.text||"").then(()=>{copy.style.color="#fff";setTimeout(()=>copy.style.color="",900)});
+  const speak=document.createElement("button");speak.title="Озвучить";
+  speak.innerHTML='<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"/></svg>';
+  speak.onclick=()=>{speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(m.text||""))};
   actions.append(copy,speak);wrap.append(actions);
  }
- area.append(wrap);area.scrollTop=area.scrollHeight;
+ area.append(wrap);
+ area.scrollTop=area.scrollHeight;
  return bubble;
 }
+
 function clearImage(){
- imageData=null;document.getElementById("preview").style.display="none";
+ imageData=null;
+ document.getElementById("preview").style.display="none";
  document.getElementById("removeImage").style.display="none";
  document.getElementById("file").value="";
 }
+
 document.getElementById("file").addEventListener("change",e=>{
  const file=e.target.files[0];if(!file)return;
  if(file.size>8*1024*1024){alert("Изображение должно быть меньше 8 МБ");return}
  const reader=new FileReader();
- reader.onload=()=>{imageData=reader.result;const p=document.getElementById("preview");p.src=imageData;p.style.display="block";document.getElementById("removeImage").style.display="inline"};
+ reader.onload=()=>{
+  imageData=reader.result;
+  const p=document.getElementById("preview");
+  p.src=imageData;p.style.display="block";
+  document.getElementById("removeImage").style.display="inline-flex";
+ };
  reader.readAsDataURL(file);
 });
+
 async function sendMessage(){
  const input=document.getElementById("message");
  const text=input.value.trim();
@@ -170,12 +238,18 @@ async function sendMessage(){
  if(!current){const c=makeChat();chats.unshift(c);current=c.id}
  const c=activeChat();
  if(!c.messages.length&&text)c.title=text.slice(0,35);
- c.messages.push({role:"user",text:text||"Посмотри на изображение"});
- addBubble("user",text||"Посмотри на изображение");
+ const sentImage=imageData;
+ const userMessage={role:"user",text:text||"Посмотри на изображение",image:sentImage};
+ c.messages.push(userMessage);
+ addBubble(userMessage);
  input.value="";
- const sentImage=imageData;clearImage();
- const loading=addBubble("assistant","Думаю...");
+ clearImage();
+
+ const loadingMessage={role:"assistant",text:"Думаю..."};
+ c.messages.push(loadingMessage);
+ const loading=addBubble(loadingMessage);
  save();renderHistory();
+
  try{
   const response=await fetch(API,{
    method:"POST",
@@ -185,14 +259,15 @@ async function sendMessage(){
   const data=await response.json();
   if(!response.ok)throw Error(data.error||data.message||"Ошибка сервера");
   const reply=data.reply||data.message||"Не удалось получить ответ.";
-  loading.textContent=reply;
-  c.messages.push({role:"assistant",text:reply});
+  loadingMessage.text=reply;
+  loading.innerHTML=formatText(reply);
  }catch(err){
-  loading.textContent="Ошибка: "+err.message;
-  c.messages.push({role:"assistant",text:"Ошибка: "+err.message});
+  loadingMessage.text="Ошибка: "+err.message;
+  loading.textContent=loadingMessage.text;
  }
  save();renderHistory();
 }
+
 function voiceInput(){
  const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!Speech){alert("Голосовой ввод не поддерживается этим браузером.");return}
@@ -201,11 +276,15 @@ function voiceInput(){
  rec.onerror=()=>alert("Не удалось распознать речь.");
  rec.start();
 }
+
 function toggleMenu(){document.getElementById("sidebar").classList.toggle("open")}
+
 document.getElementById("message").addEventListener("keydown",e=>{
  if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMessage()}
 });
-if(chats.length){current=chats[0].id;render()}else newChat();
+
+if(chats.length){current=chats[0].id;render()}
+else newChat();
 </script>
 </body>
 </html>
