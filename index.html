@@ -49,7 +49,6 @@ textarea{resize:none;background:none;border:0;outline:0;color:white;width:100%;m
 .send{background:white;color:#111;border-radius:50%;width:38px;height:38px;font-size:19px}
 .generate{background:#333;border-radius:20px;padding:9px 13px;font-size:13px}
 .hint{text-align:center;color:#777;font-size:11px;margin-top:9px}
-.hidden{display:none}
 #fileInput{display:none}
 @media(max-width:650px){
 .sidebar{position:fixed;z-index:5;top:0;bottom:0;left:-280px;transition:.2s}
@@ -86,9 +85,9 @@ textarea{resize:none;background:none;border:0;outline:0;color:white;width:100%;m
     <div class="composer">
       <textarea id="messageInput" placeholder="Спроси что-нибудь..." rows="1"></textarea>
       <div class="tools">
-        <button class="tool" title="Прикрепить файл" onclick="document.getElementById('fileInput').click()">＋</button>
+        <button class="tool" onclick="document.getElementById('fileInput').click()">＋</button>
         <input type="file" id="fileInput" accept="image/*,.pdf,.txt" onchange="attachFile(event)">
-        <button class="tool" title="Голосовой ввод" onclick="voiceInput()">🎤</button>
+        <button class="tool" onclick="voiceInput()">🎤</button>
         <button class="generate" onclick="generateImage()">🎨 Создать изображение</button>
         <span class="spacer"></span>
         <button class="send" onclick="sendMessage()">↑</button>
@@ -101,6 +100,7 @@ textarea{resize:none;background:none;border:0;outline:0;color:white;width:100%;m
 
 <script>
 const $ = id => document.getElementById(id);
+const API = "https://geniusai-shgw.onrender.com";
 const STORAGE_KEY = "geniusai_chats_v3";
 
 let chats = [];
@@ -123,11 +123,7 @@ function save(){
 }
 
 function newChat(){
-  currentChat = {
-    id: Date.now(),
-    title: "Новый чат",
-    messages: []
-  };
+  currentChat = {id:Date.now(),title:"Новый чат",messages:[]};
   chats.unshift(currentChat);
   save();
   renderAll();
@@ -137,24 +133,20 @@ function newChat(){
 
 function getChat(){
   if(!currentChat){
-    if(chats.length){
-      currentChat = chats[0];
-    }else{
-      newChat();
-    }
+    if(chats.length) currentChat=chats[0];
+    else newChat();
   }
   return currentChat;
 }
 
 function renderHistory(){
-  const q = $("search").value.toLowerCase();
-  $("history").innerHTML = "";
-
-  chats.filter(c => c.title.toLowerCase().includes(q)).forEach(c=>{
-    const el = document.createElement("div");
-    el.className = "history-item" + (currentChat?.id===c.id?" active":"");
-    el.textContent = c.title;
-    el.onclick = ()=>{
+  const q=$("search").value.toLowerCase();
+  $("history").innerHTML="";
+  chats.filter(c=>(c.title||"").toLowerCase().includes(q)).forEach(c=>{
+    const el=document.createElement("div");
+    el.className="history-item"+(currentChat?.id===c.id?" active":"");
+    el.textContent=c.title;
+    el.onclick=()=>{
       currentChat=c;
       renderAll();
       $("sidebar").classList.remove("open");
@@ -180,7 +172,7 @@ function renderMessages(){
     box.appendChild(welcome);
   }
 
-  chat.messages.forEach((m,index)=>{
+  chat.messages.forEach(m=>{
     const row=document.createElement("div");
     row.className="message";
 
@@ -192,7 +184,7 @@ function renderMessages(){
     content.className="content";
 
     const text=document.createElement("div");
-    text.textContent=m.text || "";
+    text.textContent=m.text||"";
     content.appendChild(text);
 
     if(m.image){
@@ -200,6 +192,7 @@ function renderMessages(){
       img.src=m.image;
       img.alt="Созданное изображение";
       content.appendChild(img);
+
       const download=document.createElement("a");
       download.href=m.image;
       download.download="geniusai-image.png";
@@ -211,9 +204,9 @@ function renderMessages(){
     }
 
     if(m.file){
-      const fileInfo=document.createElement("div");
-      fileInfo.textContent="📎 "+m.file;
-      content.appendChild(fileInfo);
+      const info=document.createElement("div");
+      info.textContent="📎 "+m.file;
+      content.appendChild(info);
     }
 
     if(m.role==="assistant"){
@@ -223,7 +216,7 @@ function renderMessages(){
       const copy=document.createElement("button");
       copy.innerHTML='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>';
       copy.title="Копировать";
-      copy.onclick=()=>navigator.clipboard.writeText(m.text || "");
+      copy.onclick=()=>navigator.clipboard.writeText(m.text||"");
       actions.appendChild(copy);
 
       const speak=document.createElement("button");
@@ -231,7 +224,7 @@ function renderMessages(){
       speak.title="Озвучить";
       speak.onclick=()=>{
         speechSynthesis.cancel();
-        speechSynthesis.speak(new SpeechSynthesisUtterance(m.text || ""));
+        speechSynthesis.speak(new SpeechSynthesisUtterance(m.text||""));
       };
       actions.appendChild(speak);
       content.appendChild(actions);
@@ -246,31 +239,35 @@ function renderMessages(){
 
 function addMessage(role,text,extra={}){
   const chat=getChat();
-  const message={role,text,...extra};
-  chat.messages.push(message);
-
-  if(chat.messages.length===1){
-    chat.title=(text || "Новый чат").slice(0,35);
-  }
-
+  chat.messages.push({role,text,...extra});
+  if(chat.messages.length===1) chat.title=(text||"Новый чат").slice(0,35);
   save();
   renderAll();
+}
+
+async function readResponse(response){
+  const type=response.headers.get("content-type")||"";
+  if(!type.includes("application/json")){
+    const body=await response.text();
+    throw new Error("Сервер вернул не JSON. HTTP "+response.status+". Проверь Render и адрес API.");
+  }
+  const data=await response.json();
+  if(!response.ok) throw new Error(data.error||"Ошибка сервера: "+response.status);
+  return data;
 }
 
 async function sendMessage(){
   if(busy)return;
   const input=$("messageInput");
   const message=input.value.trim();
-  if(!message && !attachedFile)return;
+  if(!message&&!attachedFile)return;
 
   busy=true;
   input.value="";
   const file=attachedFile;
   attachedFile=null;
 
-  addMessage("user",message || "Посмотри прикреплённый файл.",{
-    file:file?.name
-  });
+  addMessage("user",message||"Посмотри прикреплённый файл.",{file:file?.name});
 
   const loading=document.createElement("div");
   loading.className="message";
@@ -280,33 +277,29 @@ async function sendMessage(){
 
   try{
     const history=getChat().messages
-      .filter(m=>m.role==="user" || m.role==="assistant")
-      .slice(0,-1)
-      .slice(-20)
+      .filter(m=>m.role==="user"||m.role==="assistant")
+      .slice(0,-1).slice(-20)
       .map(m=>({role:m.role,content:m.text}));
 
     let prompt=message;
-
     if(file){
       if(file.type.startsWith("text/")){
         prompt+="\n\nСодержимое файла:\n"+await file.text();
       }else{
-        prompt+="\n\nПользователь прикрепил файл: "+file.name+
-          ". Если содержимое недоступно, попроси описать его.";
+        prompt+="\n\nПрикреплён файл: "+file.name+
+        ". Если содержимое недоступно, попроси описать его.";
       }
     }
 
-    const response=await fetch("/api/chat",{
+    const response=await fetch(API+"/api/chat",{
       method:"POST",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({message:prompt,history})
     });
 
-    const data=await response.json();
-    if(!response.ok)throw new Error(data.error || "Ошибка сервера");
-
+    const data=await readResponse(response);
     $("loading")?.remove();
-    addMessage("assistant",data.reply || "Модель не вернула ответ.");
+    addMessage("assistant",data.reply||"Модель не вернула ответ.");
 
   }catch(error){
     $("loading")?.remove();
@@ -339,16 +332,14 @@ async function generateImage(){
   $("messages").appendChild(loading);
 
   try{
-    const response=await fetch("/api/generate-image",{
+    const response=await fetch(API+"/api/generate-image",{
       method:"POST",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({prompt})
     });
 
-    const data=await response.json();
-    if(!response.ok)throw new Error(data.error || "Ошибка генерации");
-
-    let image=data.image || data.imageUrl || data.url;
+    const data=await readResponse(response);
+    let image=data.image||data.imageUrl||data.url;
 
     if(data.result){
       if(Array.isArray(data.result)){
@@ -373,7 +364,7 @@ async function generateImage(){
 }
 
 function attachFile(event){
-  attachedFile=event.target.files[0] || null;
+  attachedFile=event.target.files[0]||null;
   if(attachedFile){
     $("messageInput").placeholder="Файл: "+attachedFile.name+" — напиши сообщение...";
   }
@@ -381,12 +372,11 @@ function attachFile(event){
 }
 
 function voiceInput(){
-  const SpeechRecognition=window.SpeechRecognition || window.webkitSpeechRecognition;
+  const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SpeechRecognition){
     alert("Голосовой ввод не поддерживается этим браузером.");
     return;
   }
-
   const recognition=new SpeechRecognition();
   recognition.lang="ru-RU";
   recognition.onresult=e=>{
@@ -400,17 +390,15 @@ function toggleSidebar(){
 }
 
 $("messageInput").addEventListener("keydown",e=>{
-  if(e.key==="Enter" && !e.shiftKey){
+  if(e.key==="Enter"&&!e.shiftKey){
     e.preventDefault();
     sendMessage();
   }
 });
 
-if(chats.length){
-  currentChat=chats[0];
-}else{
-  newChat();
-}
+if(chats.length) currentChat=chats[0];
+else newChat();
+
 renderAll();
 </script>
 </body>
