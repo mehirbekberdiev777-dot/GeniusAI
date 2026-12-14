@@ -5,40 +5,63 @@ const cors = require("cors");
 const app = express();
 
 app.use(cors());
-app.use(express.json({ limit: "15mb" }));
+app.use(express.json({ limit: "20mb" }));
 
-// API KEYS
-const API_KEY = process.env.GEMINI_API_KEY;
+// ENVIRONMENT VARIABLES
+const SAMBANOVA_API_KEY = process.env.SAMBANOVA_API_KEY;
 const CLOUDFLARE_IMAGE_URL = process.env.CLOUDFLARE_IMAGE_URL;
 
-// CHAT MODEL
-const CHAT_MODEL = "gemini-3.8-flash";
+// MODELS
+const CHAT_MODEL = process.env.SAMBANOVA_MODEL || "GLM-5.3";
+const VISION_MODEL =
+  process.env.SAMBANOVA_VISION_MODEL || "MiniMax-M3.1-Flash";
+
+const SAMBANOVA_URL =
+  "https://api.sambanova.ai/v1/chat/completions";
 
 // HOME
 app.get("/", (req, res) => {
   res.json({
     name: "GeniusAI",
     status: "online",
-    chat: Boolean(API_KEY),
-    imageGeneration: Boolean(CLOUDFLARE_IMAGE_URL)
+    chat: Boolean(SAMBANOVA_API_KEY),
+    images: Boolean(CLOUDFLARE_IMAGE_URL),
+    provider: "SambaNova"
   });
 });
 
-// HEALTH CHECK
+// HEALTH
 app.get("/api/health", (req, res) => {
   res.json({
     status: "ok",
-    chat: Boolean(API_KEY),
-    image: Boolean(CLOUDFLARE_IMAGE_URL)
+    chat: Boolean(SAMBANOVA_API_KEY),
+    image: Boolean(CLOUDFLARE_IMAGE_URL),
+    provider: "SambaNova"
   });
 });
 
-// CHAT API
+// AVAILABLE BUILT-IN TOOLS
+app.get("/api/tools", (req, res) => {
+  res.json({
+    tools: [
+      "chat",
+      "image-generation",
+      "camera",
+      "voice-input",
+      "voice-output",
+      "file-attachments",
+      "chat-history",
+      "export"
+    ]
+  });
+});
+
+// CHAT
 app.post("/api/chat", async (req, res) => {
   try {
-    if (!API_KEY) {
+    if (!SAMBANOVA_API_KEY) {
       return res.status(500).json({
-        error: "GEMINI_API_KEY не настроен."
+        error: "SAMBANOVA_API_KEY не настроен в Render."
       });
     }
 
@@ -47,76 +70,122 @@ app.post("/api/chat", async (req, res) => {
       ? req.body.history
       : [];
 
-    if (!message) {
+    const image = req.body?.image || null;
+
+    if (!message && !image) {
       return res.status(400).json({
-        error: "Напиши сообщение."
+        error: "Напиши сообщение или прикрепи изображение."
       });
     }
 
-    const contents = [
-      ...history
-        .filter(item => item && item.content)
-        .map(item => ({
-          role:
-            item.role === "assistant" || item.role === "model"
-              ? "model"
-              : "user",
-          parts: [{ text: String(item.content) }]
-        })),
-
+    const messages = [
       {
-        role: "user",
-        parts: [{ text: message }]
-      }
+        role: "system",
+        content:
+          "You are GeniusAI, a helpful multilingual assistant. " +
+          "Reply in the language used by the user. " +
+          "Be clear, friendly, accurate and useful."
+      },
+
+      ...history.slice(-20).map(item => ({
+        role:
+          item.role === "assistant" ? "assistant" : "user",
+        content: String(item.content || "")
+      }))
     ];
 
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${CHAT_MODEL}:generateContent?key=${API_KEY}`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ contents }),
-        signal: AbortSignal.timeout(60000)
+    let userContent = message || "Опиши это изображение.";
+
+    if (image) {
+      if (
+        typeof image !== "string" ||
+        !image.startsWith("data:image/")
+      ) {
+        return res.status(400).json({
+          error: "Неправильный формат изображения."
+        });
       }
-    );
+
+      userContent = [
+        {
+          type: "text",
+          text: message || "Опиши изображение."
+        },
+        {
+          type: "image_url",
+          image_url: {
+            url: image
+          }
+        }
+      ];
+    }
+
+    messages.push({
+      role: "user",
+      content: userContent
+    });
+
+    const model = image ? VISION_MODEL : CHAT_MODEL;
+
+    const response = await fetch(SAMBANOVA_URL, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${SAMBANOVA_API_KEY}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        temperature: 0.4,
+        max_tokens: 2048,
+        stream: false
+      }),
+      signal: AbortSignal.timeout(90000)
+    });
 
     const data = await response.json();
 
     if (!response.ok) {
-      console.error("Gemini error:", data);
+      console.error("SambaNova error:", data);
 
       return res.status(response.status).json({
         error:
           data.error?.message ||
-          "Ошибка Gemini. Попробуй позже."
+          data.message ||
+          "Ошибка SambaNova."
       });
     }
 
-    const reply = data.candidates?.[0]?.content?.parts
-      ?.map(part => part.text || "")
-      .join("")
-      .trim();
+    const reply =
+      data.choices?.[0]?.message?.content;
 
     if (!reply) {
       return res.status(502).json({
-        error: "Gemini не вернул текстовый ответ."
+        error: "ИИ не вернул ответ."
       });
     }
 
-    return res.json({ reply });
+    return res.json({
+      reply:
+        typeof reply === "string"
+          ? reply
+          : JSON.stringify(reply),
+      model
+    });
 
   } catch (error) {
     console.error("Chat error:", error);
 
     return res.status(500).json({
-      error: "Ошибка сервера чата."
+      error:
+        error.name === "TimeoutError"
+          ? "ИИ отвечает слишком долго. Попробуй ещё раз."
+          : "Ошибка подключения к SambaNova."
     });
   }
 });
 
-// IMAGE GENERATION API
+// IMAGE GENERATION
 app.post("/api/generate-image", async (req, res) => {
   try {
     if (!CLOUDFLARE_IMAGE_URL) {
@@ -142,23 +211,19 @@ app.post("/api/generate-image", async (req, res) => {
       signal: AbortSignal.timeout(120000)
     });
 
-    const responseText = await response.text();
+    const raw = await response.text();
 
     let data;
 
     try {
-      data = JSON.parse(responseText);
+      data = JSON.parse(raw);
     } catch {
-      console.error("Cloudflare returned non-JSON:", responseText.slice(0, 500));
-
       return res.status(502).json({
         error: "Cloudflare вернул неправильный ответ."
       });
     }
 
     if (!response.ok) {
-      console.error("Cloudflare error:", data);
-
       return res.status(response.status).json({
         error:
           data.error ||
@@ -175,8 +240,8 @@ app.post("/api/generate-image", async (req, res) => {
     return res.status(500).json({
       error:
         error.name === "TimeoutError"
-          ? "Генерация заняла слишком много времени."
-          : error.message || "Ошибка генерации изображения."
+          ? "Генерация изображения заняла слишком много времени."
+          : "Ошибка генерации изображения."
     });
   }
 });
@@ -188,7 +253,7 @@ app.use((req, res) => {
   });
 });
 
-// START SERVER
+// START
 const PORT = process.env.PORT || 3000;
 
 app.listen(PORT, "0.0.0.0", () => {
