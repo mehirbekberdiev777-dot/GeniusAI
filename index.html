@@ -3,58 +3,190 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#171717">
 <title>GeniusAI</title>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
 <style>
 *{box-sizing:border-box}
-:root{--bg:#171717;--panel:#212121;--hover:#303030;--text:#f5f5f5;--muted:#a0a0a0;--accent:#10a37f}
-body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,sans-serif;height:100dvh;overflow:hidden}
-button,input,textarea{font:inherit}
+:root{
+  --bg:#171717;
+  --panel:#212121;
+  --panel2:#252525;
+  --hover:#303030;
+  --text:#f5f5f5;
+  --muted:#999;
+  --border:#353535;
+  --accent:#10a37f;
+}
+body{
+  margin:0;background:var(--bg);color:var(--text);
+  font-family:Arial,sans-serif;height:100dvh;overflow:hidden
+}
+button,input,textarea,select{font:inherit}
 button{cursor:pointer;color:inherit;border:0}
 .app{display:flex;height:100dvh}
-.sidebar{width:270px;background:#101010;padding:15px;display:flex;flex-direction:column;gap:12px;flex-shrink:0}
-.brand{font-size:23px;font-weight:bold;padding:10px}
-.newchat,.search{background:var(--panel);padding:13px;border-radius:12px;text-align:left}
-.search{width:100%;color:var(--muted)}
-.history-title{color:var(--muted);font-size:12px;margin:12px 5px 4px}
+.sidebar{
+  width:275px;background:#101010;padding:13px;
+  display:flex;flex-direction:column;gap:12px;flex-shrink:0
+}
+.brand{font-size:23px;font-weight:bold;padding:13px 10px}
+.brand span{color:var(--accent)}
+.newchat,.sidebutton{
+  background:var(--panel);padding:13px;border-radius:12px;
+  text-align:left;width:100%
+}
+.newchat:hover,.sidebutton:hover{background:var(--hover)}
+.search{
+  width:100%;background:#202020;border:1px solid var(--border);
+  border-radius:11px;padding:12px;color:white;outline:none
+}
+.history-title{color:var(--muted);font-size:12px;padding:8px 5px}
 .history{overflow:auto;flex:1}
-.history-item{padding:11px;border-radius:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;font-size:14px}
-.history-item:hover,.history-item.active{background:var(--hover)}
-.profile{padding:12px;border-top:1px solid #333;color:var(--muted)}
-.main{flex:1;display:flex;flex-direction:column;min-width:0}
-.topbar{height:58px;display:flex;align-items:center;padding:0 18px;border-bottom:1px solid #303030;gap:12px}
+.history-item{
+  display:flex;align-items:center;gap:5px;padding:10px;
+  border-radius:9px;font-size:14px
+}
+.history-item.active,.history-item:hover{background:var(--hover)}
+.history-name{
+  flex:1;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;cursor:pointer
+}
+.history-menu{background:transparent;color:#aaa;padding:5px}
+.profile{padding:13px;border-top:1px solid var(--border);color:var(--muted)}
+.main{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
+.topbar{
+  height:60px;display:flex;align-items:center;padding:0 18px;
+  border-bottom:1px solid var(--border);gap:12px;flex-shrink:0
+}
 .topbar strong{font-size:17px}
-.menu{background:none;font-size:22px}
-.chat{flex:1;overflow-y:auto;padding:25px 16px 150px}
-.messages{max-width:800px;margin:auto}
-.welcome{text-align:center;margin:13vh auto 30px}
-.welcome h1{font-size:32px}
+.iconbtn{
+  background:transparent;border-radius:9px;padding:9px;
+  font-size:19px;color:#ddd
+}
+.iconbtn:hover{background:var(--hover)}
+.topright{margin-left:auto;position:relative}
+.dropdown{
+  display:none;position:absolute;right:0;top:44px;z-index:20;
+  width:225px;background:#292929;border:1px solid #444;
+  border-radius:13px;padding:7px;box-shadow:0 12px 35px #0009
+}
+.dropdown.show{display:block}
+.dropdown button{
+  display:block;width:100%;text-align:left;padding:11px;
+  border-radius:8px;background:transparent
+}
+.dropdown button:hover{background:#404040}
+.chat{flex:1;overflow-y:auto;padding:25px 16px 180px}
+.messages{max-width:850px;margin:auto}
+.welcome{text-align:center;margin:13vh auto 35px}
+.welcome h1{font-size:34px;margin-bottom:12px}
 .welcome p{color:var(--muted)}
-.message{display:flex;gap:13px;margin:25px 0;line-height:1.65;overflow-wrap:anywhere}
-.avatar{width:32px;height:32px;border-radius:50%;background:#333;display:grid;place-items:center;flex-shrink:0}
-.content{flex:1;min-width:0}
-.content img{max-width:100%;border-radius:13px;margin-top:12px}
-.actions{display:flex;gap:8px;margin-top:9px}
-.actions button{background:transparent;color:var(--muted);padding:5px;font-size:13px}
-.actions button:hover{color:white}
-.composer-wrap{position:absolute;bottom:0;left:270px;right:0;padding:15px 16px 22px;background:linear-gradient(transparent,var(--bg) 20%)}
-.composer{max-width:800px;margin:auto;background:#252525;border:1px solid #444;border-radius:24px;padding:12px;display:flex;flex-direction:column}
-textarea{resize:none;background:none;border:0;outline:0;color:white;width:100%;min-height:48px;max-height:150px;padding:8px;font-size:16px}
-.tools{display:flex;align-items:center;gap:8px}
-.tool{background:transparent;color:#bbb;border-radius:50%;padding:9px;font-size:19px}
+.suggestions{
+  display:flex;justify-content:center;flex-wrap:wrap;
+  gap:9px;margin-top:28px
+}
+.suggestions button{
+  background:var(--panel);border:1px solid var(--border);
+  padding:11px 14px;border-radius:20px;color:#ddd
+}
+.suggestions button:hover{background:var(--hover)}
+.message{display:flex;gap:13px;margin:26px 0;line-height:1.65}
+.avatar{
+  width:34px;height:34px;border-radius:50%;background:#333;
+  display:grid;place-items:center;flex-shrink:0
+}
+.avatar.ai{background:#174c40}
+.content{flex:1;min-width:0;overflow-wrap:anywhere}
+.message-text{white-space:pre-wrap;line-height:1.7}
+.content img{
+  max-width:100%;max-height:650px;object-fit:contain;
+  border-radius:13px;margin-top:12px;display:block
+}
+.file-card{
+  background:#292929;border:1px solid #444;padding:12px;
+  border-radius:10px;margin-top:8px;display:inline-block
+}
+.actions{display:flex;gap:7px;margin-top:10px}
+.actions button{
+  background:transparent;color:var(--muted);
+  padding:6px 9px;border-radius:7px
+}
+.actions button:hover{background:#333;color:white}
+.composer-wrap{
+  position:absolute;bottom:0;left:0;right:0;padding:15px 16px 20px;
+  background:linear-gradient(transparent,var(--bg) 20%)
+}
+.composer{
+  max-width:850px;margin:auto;background:var(--panel2);
+  border:1px solid #444;border-radius:25px;padding:12px 13px
+}
+textarea{
+  resize:none;background:transparent;border:0;outline:0;color:white;
+  width:100%;min-height:48px;max-height:180px;padding:9px;
+  font-size:16px;line-height:1.5
+}
+.tools{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.tool{
+  background:transparent;color:#bbb;border-radius:50%;
+  padding:9px;font-size:18px
+}
 .tool:hover{background:#444;color:white}
 .spacer{flex:1}
-.send{background:white;color:#111;border-radius:50%;width:38px;height:38px;font-size:19px}
-.generate{background:#333;border-radius:20px;padding:9px 13px;font-size:13px}
+.send{
+  background:white;color:#111;border-radius:50%;
+  width:39px;height:39px;font-size:21px
+}
+.send:disabled{opacity:.4}
+.generate{
+  background:#333;border:1px solid #555;
+  border-radius:20px;padding:10px 13px;font-size:13px
+}
+.generate:hover{background:#444}
 .hint{text-align:center;color:#777;font-size:11px;margin-top:9px}
 #fileInput{display:none}
-@media(max-width:650px){
-.sidebar{position:fixed;z-index:5;top:0;bottom:0;left:-280px;transition:.2s}
-.sidebar.open{left:0}
-.composer-wrap{left:0}
-.welcome h1{font-size:27px}
+.preview{
+  display:none;padding:7px 10px;background:#333;
+  border-radius:10px;margin:5px 0;color:#ddd;font-size:13px
+}
+.preview.show{display:flex;align-items:center;gap:10px}
+.preview img{width:48px;height:48px;object-fit:cover;border-radius:7px}
+.preview button{background:transparent;margin-left:auto}
+.modal-bg{
+  display:none;position:fixed;inset:0;background:#000a;
+  z-index:40;align-items:center;justify-content:center;padding:15px
+}
+.modal-bg.show{display:flex}
+.modal{
+  width:min(500px,100%);max-height:90vh;overflow:auto;
+  background:#222;border:1px solid #444;border-radius:17px;padding:20px
+}
+.modal h2{margin-top:0}
+.modal label{display:block;color:#bbb;margin:15px 0 7px}
+.modal select,.modal input{
+  width:100%;background:#333;color:white;border:1px solid #555;
+  border-radius:9px;padding:11px
+}
+.modal-actions{display:flex;gap:9px;margin-top:18px}
+.primary{
+  background:var(--accent);padding:11px 15px;
+  border-radius:9px;color:white
+}
+.secondary{background:#444;padding:11px 15px;border-radius:9px}
+.camera-video{width:100%;border-radius:12px;background:#000}
+.status{font-size:12px;color:var(--muted);margin-top:8px}
+.loading{color:#aaa;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.4}}
+@media(max-width:700px){
+ .sidebar{position:fixed;z-index:30;top:0;bottom:0;left:-290px;transition:.2s}
+ .sidebar.open{left:0}
+ .welcome h1{font-size:27px}
+ .chat{padding:18px 12px 180px}
+ .composer-wrap{padding:10px 9px 15px}
+ .generate{font-size:12px;padding:9px}
+ .topbar{height:55px}
 }
 </style>
 </head>
@@ -63,18 +195,34 @@ textarea{resize:none;background:none;border:0;outline:0;color:white;width:100%;m
 <div class="app">
 
 <aside class="sidebar" id="sidebar">
-  <div class="brand">✦ GeniusAI</div>
+  <div class="brand"><span>✦</span> GeniusAI</div>
+
   <button class="newchat" onclick="newChat()">＋ Новый чат</button>
-  <input class="search" id="search" placeholder="Поиск в истории..." oninput="renderHistory()">
-  <div class="history-title">История</div>
+
+  <input class="search" id="search"
+    placeholder="Поиск в истории..."
+    oninput="renderHistory()">
+
+  <div class="history-title">История чатов</div>
   <div class="history" id="history"></div>
-  <div class="profile">✦ GeniusAI Assistant</div>
+
+  <button class="sidebutton" onclick="openSettings()">Настройки</button>
+  <div class="profile">GeniusAI Assistant</div>
 </aside>
 
 <main class="main">
   <header class="topbar">
-    <button class="menu" onclick="toggleSidebar()">☰</button>
+    <button class="iconbtn" onclick="toggleSidebar()">☰</button>
     <strong>GeniusAI</strong>
+    <div class="topright">
+      <button class="iconbtn" onclick="toggleMenu()">⋯</button>
+      <div class="dropdown" id="menu">
+        <button onclick="newChat()">＋ Новый чат</button>
+        <button onclick="exportChats()">Скачать историю</button>
+        <button onclick="openSettings()">Настройки</button>
+        <button onclick="clearHistory()">Удалить всю историю</button>
+      </div>
+    </div>
   </header>
 
   <section class="chat" id="chat">
@@ -83,321 +231,825 @@ textarea{resize:none;background:none;border:0;outline:0;color:white;width:100%;m
 
   <div class="composer-wrap">
     <div class="composer">
-      <textarea id="messageInput" placeholder="Спроси что-нибудь..." rows="1"></textarea>
+      <div class="preview" id="preview">
+        <span id="previewText"></span>
+        <img id="previewImage" hidden>
+        <button onclick="removeAttachment()">✕</button>
+      </div>
+
+      <textarea id="messageInput"
+        placeholder="Спроси что-нибудь..."
+        rows="1"></textarea>
+
       <div class="tools">
-        <button class="tool" onclick="document.getElementById('fileInput').click()">＋</button>
-        <input type="file" id="fileInput" accept="image/*,.pdf,.txt" onchange="attachFile(event)">
-        <button class="tool" onclick="voiceInput()">🎤</button>
-        <button class="generate" onclick="generateImage()">🎨 Создать изображение</button>
+        <button class="tool" title="Прикрепить файл"
+          onclick="$('fileInput').click()">＋</button>
+
+        <input type="file" id="fileInput"
+          accept="image/*,.pdf,.txt,.md,.csv,.json,.docx"
+          onchange="attachFile(event)">
+
+        <button class="tool" title="Камера"
+          onclick="openCamera()">▣</button>
+
+        <button class="tool" title="Голосовой ввод"
+          onclick="voiceInput()">🎤</button>
+
+        <button class="generate" onclick="generateImage()">
+          Создать изображение
+        </button>
+
         <span class="spacer"></span>
-        <button class="send" onclick="sendMessage()">↑</button>
+
+        <button class="send" id="sendBtn"
+          onclick="sendMessage()">↑</button>
       </div>
     </div>
-    <div class="hint">GeniusAI может допускать ошибки. Проверяй важную информацию.</div>
+    <div class="hint">
+      GeniusAI может ошибаться. Проверяй важную информацию.
+    </div>
   </div>
 </main>
 </div>
 
+<!-- SETTINGS -->
+<div class="modal-bg" id="settingsModal">
+  <div class="modal">
+    <h2>Настройки GeniusAI</h2>
+
+    <label>Язык голосового ввода</label>
+    <select id="inputLanguage">
+      <option value="ru-RU">Русский</option>
+      <option value="uz-UZ">O‘zbekcha</option>
+      <option value="en-US">English</option>
+      <option value="tr-TR">Türkçe</option>
+    </select>
+
+    <label>Язык озвучки</label>
+    <select id="speechLanguage">
+      <option value="auto">Автоматически</option>
+      <option value="ru-RU">Русский</option>
+      <option value="uz-UZ">O‘zbekcha</option>
+      <option value="en-US">English</option>
+      <option value="tr-TR">Türkçe</option>
+    </select>
+
+    <p class="status">
+      Доступные голоса зависят от устройства и браузера.
+      Узбекский голос будет доступен, если он установлен в системе.
+    </p>
+
+    <div class="modal-actions">
+      <button class="primary" onclick="saveSettings()">Сохранить</button>
+      <button class="secondary" onclick="closeSettings()">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<!-- CAMERA -->
+<div class="modal-bg" id="cameraModal">
+  <div class="modal">
+    <h2>Камера</h2>
+    <video id="cameraVideo" class="camera-video"
+      autoplay playsinline></video>
+    <canvas id="cameraCanvas" hidden></canvas>
+    <p class="status" id="cameraStatus">
+      Разреши доступ к камере.
+    </p>
+    <div class="modal-actions">
+      <button class="primary" onclick="capturePhoto()">Сделать фото</button>
+      <button class="secondary" onclick="closeCamera()">Закрыть</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const $ = id => document.getElementById(id);
+
 const API = "https://geniusai-shgw.onrender.com";
-const STORAGE_KEY = "geniusai_chats_v3";
+const STORAGE_KEY = "geniusai_chats_v4";
 
 let chats = [];
 let currentChat = null;
-let attachedFile = null;
 let busy = false;
+let attachment = null;
+let cameraStream = null;
+let recognition = null;
 
 try {
   chats = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-} catch(e) {
+  if (!Array.isArray(chats)) chats = [];
+} catch {
   chats = [];
 }
 
-function save(){
+function save() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
-  } catch(e) {
-    console.warn("Не удалось сохранить историю",e);
+  } catch (e) {
+    console.warn("История слишком большая для хранения.", e);
   }
 }
 
-function newChat(){
-  currentChat = {id:Date.now(),title:"Новый чат",messages:[]};
+function getChat() {
+  if (!currentChat) {
+    if (chats.length) currentChat = chats[0];
+    else return newChat();
+  }
+  return currentChat;
+}
+
+function newChat() {
+  currentChat = {
+    id: Date.now(),
+    title: "Новый чат",
+    messages: []
+  };
+
   chats.unshift(currentChat);
   save();
   renderAll();
   $("messageInput").focus();
   $("sidebar").classList.remove("open");
-}
-
-function getChat(){
-  if(!currentChat){
-    if(chats.length) currentChat=chats[0];
-    else newChat();
-  }
+  closeMenu();
   return currentChat;
 }
 
-function renderHistory(){
-  const q=$("search").value.toLowerCase();
-  $("history").innerHTML="";
-  chats.filter(c=>(c.title||"").toLowerCase().includes(q)).forEach(c=>{
-    const el=document.createElement("div");
-    el.className="history-item"+(currentChat?.id===c.id?" active":"");
-    el.textContent=c.title;
-    el.onclick=()=>{
-      currentChat=c;
-      renderAll();
-      $("sidebar").classList.remove("open");
-    };
-    $("history").appendChild(el);
-  });
-}
-
-function renderAll(){
+function renderAll() {
   renderHistory();
   renderMessages();
 }
 
-function renderMessages(){
-  const box=$("messages");
-  box.innerHTML="";
-  const chat=getChat();
+function renderHistory() {
+  const box = $("history");
+  const query = $("search").value.toLowerCase();
+  box.innerHTML = "";
 
-  if(!chat.messages.length){
-    const welcome=document.createElement("div");
-    welcome.className="welcome";
-    welcome.innerHTML="<h1>Чем могу помочь?</h1><p>Я GeniusAI — твой персональный ИИ-помощник.</p>";
+  chats.filter(c =>
+    (c.title || "").toLowerCase().includes(query)
+  ).forEach(c => {
+    const row = document.createElement("div");
+    row.className =
+      "history-item" + (currentChat?.id === c.id ? " active" : "");
+
+    const name = document.createElement("div");
+    name.className = "history-name";
+    name.textContent = c.title || "Новый чат";
+    name.onclick = () => {
+      currentChat = c;
+      renderAll();
+      $("sidebar").classList.remove("open");
+    };
+
+    const menu = document.createElement("button");
+    menu.className = "history-menu";
+    menu.textContent = "⋯";
+    menu.onclick = e => {
+      e.stopPropagation();
+      const choice = prompt(
+        "Напиши: rename — переименовать, delete — удалить"
+      );
+
+      if (choice === "rename") {
+        const title = prompt("Новое название:", c.title);
+        if (title?.trim()) {
+          c.title = title.trim();
+          save();
+          renderHistory();
+        }
+      }
+
+      if (choice === "delete") {
+        chats = chats.filter(x => x.id !== c.id);
+        if (currentChat?.id === c.id) currentChat = null;
+        save();
+        renderAll();
+      }
+    };
+
+    row.append(name, menu);
+    box.appendChild(row);
+  });
+}
+
+function renderMessages() {
+  const box = $("messages");
+  box.innerHTML = "";
+  const chat = getChat();
+
+  if (!chat.messages.length) {
+    const welcome = document.createElement("div");
+    welcome.className = "welcome";
+    welcome.innerHTML = `
+      <h1>Чем могу помочь?</h1>
+      <p>Я GeniusAI — твой персональный ИИ-помощник.</p>
+      <div class="suggestions">
+        <button onclick="suggest('Объясни интересную тему')">Объяснить тему</button>
+        <button onclick="suggest('Напиши план проекта')">Создать план</button>
+        <button onclick="suggest('Придумай идею для изображения')">Идея для картинки</button>
+      </div>`;
     box.appendChild(welcome);
   }
 
-  chat.messages.forEach(m=>{
-    const row=document.createElement("div");
-    row.className="message";
+  chat.messages.forEach(m => {
+    const row = document.createElement("div");
+    row.className = "message";
 
-    const avatar=document.createElement("div");
-    avatar.className="avatar";
-    avatar.textContent=m.role==="user"?"👤":"✦";
+    const avatar = document.createElement("div");
+    avatar.className = "avatar" + (m.role === "assistant" ? " ai" : "");
+    avatar.textContent = m.role === "user" ? "Я" : "✦";
 
-    const content=document.createElement("div");
-    content.className="content";
+    const content = document.createElement("div");
+    content.className = "content";
 
-    const text=document.createElement("div");
-    text.textContent=m.text||"";
+    const text = document.createElement("div");
+    text.className = "message-text";
+    text.textContent = m.text || "";
     content.appendChild(text);
 
-    if(m.image){
-      const img=document.createElement("img");
-      img.src=m.image;
-      img.alt="Созданное изображение";
+    if (m.image) {
+      const img = document.createElement("img");
+      img.src = m.image;
+      img.alt = "Изображение";
       content.appendChild(img);
 
-      const download=document.createElement("a");
-      download.href=m.image;
-      download.download="geniusai-image.png";
-      download.textContent="Скачать изображение";
-      download.style.display="block";
-      download.style.color="#aaa";
-      download.style.marginTop="10px";
+      const download = document.createElement("a");
+      download.href = m.image;
+      download.download = "geniusai-image.png";
+      download.textContent = "Скачать изображение";
+      download.style.display = "block";
+      download.style.marginTop = "10px";
+      download.style.color = "#aaa";
       content.appendChild(download);
     }
 
-    if(m.file){
-      const info=document.createElement("div");
-      info.textContent="📎 "+m.file;
-      content.appendChild(info);
+    if (m.file) {
+      const file = document.createElement("div");
+      file.className = "file-card";
+      file.textContent = "Файл: " + m.file;
+      content.appendChild(file);
     }
 
-    if(m.role==="assistant"){
-      const actions=document.createElement("div");
-      actions.className="actions";
+    if (m.role === "assistant") {
+      const actions = document.createElement("div");
+      actions.className = "actions";
 
-      const copy=document.createElement("button");
-      copy.innerHTML='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>';
-      copy.title="Копировать";
-      copy.onclick=()=>navigator.clipboard.writeText(m.text||"");
+      const copy = document.createElement("button");
+      copy.textContent = "Копировать";
+      copy.onclick = () =>
+        navigator.clipboard.writeText(m.text || "");
       actions.appendChild(copy);
 
-      const speak=document.createElement("button");
-      speak.textContent="🔊";
-      speak.title="Озвучить";
-      speak.onclick=()=>{
-        speechSynthesis.cancel();
-        speechSynthesis.speak(new SpeechSynthesisUtterance(m.text||""));
-      };
+      const speak = document.createElement("button");
+      speak.textContent = "Озвучить";
+      speak.onclick = () => speakText(m.text || "");
       actions.appendChild(speak);
+
       content.appendChild(actions);
     }
 
-    row.append(avatar,content);
+    row.append(avatar, content);
     box.appendChild(row);
   });
 
-  $("chat").scrollTop=$("chat").scrollHeight;
+  $("chat").scrollTop = $("chat").scrollHeight;
 }
 
-function addMessage(role,text,extra={}){
-  const chat=getChat();
-  chat.messages.push({role,text,...extra});
-  if(chat.messages.length===1) chat.title=(text||"Новый чат").slice(0,35);
+function suggest(text) {
+  $("messageInput").value = text;
+  sendMessage();
+}
+
+function addMessage(role, text, extra = {}) {
+  const chat = getChat();
+
+  const item = { role, text, ...extra };
+
+  // Avoid filling local storage with huge image data.
+  if (item.image && item.image.length > 1500000) {
+    delete item.image;
+    item.imageNotSaved = true;
+  }
+
+  chat.messages.push(item);
+
+  if (
+    role === "user" &&
+    chat.title === "Новый чат"
+  ) {
+    chat.title = (text || "Новый чат").slice(0, 38);
+  }
+
   save();
   renderAll();
 }
 
-async function readResponse(response){
-  const type=response.headers.get("content-type")||"";
-  if(!type.includes("application/json")){
-    const body=await response.text();
-    throw new Error("Сервер вернул не JSON. HTTP "+response.status+". Проверь Render и адрес API.");
+async function readResponse(response) {
+  const type = response.headers.get("content-type") || "";
+
+  if (!type.includes("application/json")) {
+    throw new Error(
+      "Сервер вернул неправильный ответ. HTTP " + response.status
+    );
   }
-  const data=await response.json();
-  if(!response.ok) throw new Error(data.error||"Ошибка сервера: "+response.status);
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error || "Ошибка сервера.");
+  }
+
   return data;
 }
 
-async function sendMessage(){
-  if(busy)return;
-  const input=$("messageInput");
-  const message=input.value.trim();
-  if(!message&&!attachedFile)return;
+function showLoading(text = "Думаю...") {
+  const old = $("loading");
+  if (old) old.remove();
 
-  busy=true;
-  input.value="";
-  const file=attachedFile;
-  attachedFile=null;
+  const row = document.createElement("div");
+  row.className = "message";
+  row.id = "loading";
 
-  addMessage("user",message||"Посмотри прикреплённый файл.",{file:file?.name});
+  const avatar = document.createElement("div");
+  avatar.className = "avatar ai";
+  avatar.textContent = "✦";
 
-  const loading=document.createElement("div");
-  loading.className="message";
-  loading.id="loading";
-  loading.innerHTML='<div class="avatar">✦</div><div class="content">Думаю...</div>';
-  $("messages").appendChild(loading);
+  const content = document.createElement("div");
+  content.className = "content loading";
+  content.textContent = text;
 
-  try{
-    const history=getChat().messages
-      .filter(m=>m.role==="user"||m.role==="assistant")
-      .slice(0,-1).slice(-20)
-      .map(m=>({role:m.role,content:m.text}));
+  row.append(avatar, content);
+  $("messages").appendChild(row);
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
 
-    let prompt=message;
-    if(file){
-      if(file.type.startsWith("text/")){
-        prompt+="\n\nСодержимое файла:\n"+await file.text();
-      }else{
-        prompt+="\n\nПрикреплён файл: "+file.name+
-        ". Если содержимое недоступно, попроси описать его.";
-      }
-    }
+function removeLoading() {
+  $("loading")?.remove();
+}
 
-    const response=await fetch(API+"/api/chat",{
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({message:prompt,history})
+async function sendMessage() {
+  if (busy) return;
+
+  const input = $("messageInput");
+  const message = input.value.trim();
+  const file = attachment;
+
+  if (!message && !file) return;
+
+  busy = true;
+  $("sendBtn").disabled = true;
+  input.value = "";
+  attachment = null;
+  updatePreview();
+
+  const image = file?.type?.startsWith("image/")
+    ? file.data
+    : null;
+
+  let prompt = message;
+
+  if (file && !image) {
+    prompt = message + "\n\nФайл: " + file.name +
+      "\nСодержимое:\n" + (file.text || "Не удалось прочитать файл.");
+  }
+
+  addMessage("user", message || "Прикреплён файл.", {
+    file: file?.name,
+    image: image || undefined
+  });
+
+  showLoading("GeniusAI думает...");
+
+  try {
+    const history = getChat().messages
+      .filter(m => m.role === "user" || m.role === "assistant")
+      .slice(0, -1)
+      .slice(-20)
+      .map(m => ({
+        role: m.role,
+        content: m.text || ""
+      }));
+
+    const response = await fetch(API + "/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: prompt,
+        history,
+        image
+      })
     });
 
-    const data=await readResponse(response);
-    $("loading")?.remove();
-    addMessage("assistant",data.reply||"Модель не вернула ответ.");
+    const data = await readResponse(response);
 
-  }catch(error){
-    $("loading")?.remove();
-    addMessage("assistant","Не удалось получить ответ 😕\n"+error.message);
-  }finally{
-    busy=false;
+    removeLoading();
+    addMessage("assistant", data.reply || "Нет ответа.");
+
+  } catch (error) {
+    removeLoading();
+    addMessage("assistant",
+      "Не удалось получить ответ.\n" + error.message);
+  } finally {
+    busy = false;
+    $("sendBtn").disabled = false;
     input.focus();
   }
 }
 
-async function generateImage(){
-  if(busy)return;
-  const input=$("messageInput");
-  const prompt=input.value.trim();
+function extractImage(data) {
+  let image =
+    data.image ||
+    data.imageUrl ||
+    data.url ||
+    data.result?.image ||
+    null;
 
-  if(!prompt){
-    input.placeholder="Сначала напиши, какое изображение создать...";
+  if (!image && typeof data.result === "string") {
+    image = data.result;
+  }
+
+  if (
+    !image &&
+    Array.isArray(data.result) &&
+    typeof data.result[0] === "string"
+  ) {
+    image = data.result[0];
+  }
+
+  if (typeof image === "string" && !image.startsWith("http") &&
+      !image.startsWith("data:")) {
+    image = "data:image/png;base64," + image;
+  }
+
+  return image;
+}
+
+async function generateImage() {
+  if (busy) return;
+
+  const input = $("messageInput");
+  const prompt = input.value.trim();
+
+  if (!prompt) {
+    input.placeholder = "Сначала опиши изображение...";
     input.focus();
     return;
   }
 
-  busy=true;
-  input.value="";
-  addMessage("user","🎨 Создай изображение: "+prompt);
+  busy = true;
+  $("sendBtn").disabled = true;
+  input.value = "";
 
-  const loading=document.createElement("div");
-  loading.className="message";
-  loading.id="loading";
-  loading.innerHTML='<div class="avatar">✦</div><div class="content">🎨 Создаю изображение...</div>';
-  $("messages").appendChild(loading);
+  addMessage("user", "Создай изображение: " + prompt);
+  showLoading("Создаю изображение...");
 
-  try{
-    const response=await fetch(API+"/api/generate-image",{
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({prompt})
+  try {
+    const response = await fetch(API + "/api/generate-image", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt })
     });
 
-    const data=await readResponse(response);
-    let image=data.image||data.imageUrl||data.url;
+    const data = await readResponse(response);
+    const image = extractImage(data);
 
-    if(data.result){
-      if(Array.isArray(data.result)){
-        const bytes=Uint8Array.from(atob(data.result[0]),c=>c.charCodeAt(0));
-        image=URL.createObjectURL(new Blob([bytes],{type:"image/png"}));
-      }else if(typeof data.result==="string"){
-        image="data:image/png;base64,"+data.result;
-      }
+    if (!image) {
+      throw new Error(
+        "Cloudflare не вернул изображение. Проверь Worker."
+      );
     }
 
-    if(!image)throw new Error("Сервер не вернул изображение.");
+    removeLoading();
+    addMessage("assistant", "Изображение готово.", { image });
 
-    $("loading")?.remove();
-    addMessage("assistant","Готово! 🎉",{image});
-
-  }catch(error){
-    $("loading")?.remove();
-    addMessage("assistant","Не удалось создать изображение 😕\n"+error.message);
-  }finally{
-    busy=false;
+  } catch (error) {
+    removeLoading();
+    addMessage("assistant",
+      "Не удалось создать изображение.\n" + error.message);
+  } finally {
+    busy = false;
+    $("sendBtn").disabled = false;
   }
 }
 
-function attachFile(event){
-  attachedFile=event.target.files[0]||null;
-  if(attachedFile){
-    $("messageInput").placeholder="Файл: "+attachedFile.name+" — напиши сообщение...";
+// FILE ATTACHMENTS
+async function attachFile(event) {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+
+  try {
+    let data = {
+      name: file.name,
+      type: file.type,
+      text: "",
+      data: null
+    };
+
+    if (file.type.startsWith("image/")) {
+      if (file.size > 8 * 1024 * 1024) {
+        throw new Error("Изображение слишком большое. Максимум 8 МБ.");
+      }
+      data.data = await readAsDataURL(file);
+    } else if (
+      file.type === "application/pdf" ||
+      file.name.toLowerCase().endsWith(".pdf")
+    ) {
+      data.text = await readPDF(file);
+    } else if (
+      file.type.startsWith("text/") ||
+      /\.(txt|md|csv|json|js|css|html)$/i.test(file.name)
+    ) {
+      data.text = await file.text();
+    } else {
+      data.text = "Формат файла не поддерживает чтение содержимого.";
+    }
+
+    attachment = data;
+    updatePreview();
+
+  } catch (error) {
+    alert(error.message || "Не удалось открыть файл.");
   }
-  event.target.value="";
 }
 
-function voiceInput(){
-  const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!SpeechRecognition){
+function readAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+async function readPDF(file) {
+  if (!window.pdfjsLib) {
+    return "PDF прикреплён, но модуль чтения PDF недоступен.";
+  }
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+  let text = "";
+
+  for (let i = 1; i <= Math.min(pdf.numPages, 20); i++) {
+    const page = await pdf.getPage(i);
+    const content = await page.getTextContent();
+    text += content.items.map(x => x.str).join(" ") + "\n";
+  }
+
+  return text || "В PDF не найден текст.";
+}
+
+function updatePreview() {
+  const preview = $("preview");
+  const img = $("previewImage");
+
+  if (!attachment) {
+    preview.classList.remove("show");
+    img.hidden = true;
+    img.src = "";
+    $("previewText").textContent = "";
+    return;
+  }
+
+  preview.classList.add("show");
+  $("previewText").textContent = attachment.name;
+
+  if (attachment.data) {
+    img.hidden = false;
+    img.src = attachment.data;
+  } else {
+    img.hidden = true;
+  }
+}
+
+function removeAttachment() {
+  attachment = null;
+  updatePreview();
+}
+
+// CAMERA
+async function openCamera() {
+  $("cameraModal").classList.add("show");
+
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" } },
+      audio: false
+    });
+
+    $("cameraVideo").srcObject = cameraStream;
+    $("cameraStatus").textContent = "Камера готова.";
+  } catch (error) {
+    $("cameraStatus").textContent =
+      "Нет доступа к камере. Проверь разрешения браузера.";
+  }
+}
+
+function capturePhoto() {
+  const video = $("cameraVideo");
+  if (!video.videoWidth) {
+    alert("Камера ещё не готова.");
+    return;
+  }
+
+  const canvas = $("cameraCanvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+
+  const context = canvas.getContext("2d");
+  context.drawImage(video, 0, 0);
+
+  const data = canvas.toDataURL("image/jpeg", 0.85);
+
+  attachment = {
+    name: "camera-photo.jpg",
+    type: "image/jpeg",
+    data,
+    text: ""
+  };
+
+  updatePreview();
+  closeCamera();
+}
+
+function closeCamera() {
+  if (cameraStream) {
+    cameraStream.getTracks().forEach(track => track.stop());
+    cameraStream = null;
+  }
+
+  $("cameraVideo").srcObject = null;
+  $("cameraModal").classList.remove("show");
+}
+
+// VOICE INPUT
+function voiceInput() {
+  const SpeechRecognition =
+    window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  if (!SpeechRecognition) {
     alert("Голосовой ввод не поддерживается этим браузером.");
     return;
   }
-  const recognition=new SpeechRecognition();
-  recognition.lang="ru-RU";
-  recognition.onresult=e=>{
-    $("messageInput").value+=" "+e.results[0][0].transcript;
+
+  if (recognition) recognition.stop();
+
+  recognition = new SpeechRecognition();
+  recognition.lang = $("inputLanguage").value;
+  recognition.continuous = false;
+  recognition.interimResults = true;
+
+  recognition.onresult = event => {
+    let text = "";
+
+    for (let i = 0; i < event.results.length; i++) {
+      text += event.results[i][0].transcript;
+    }
+
+    $("messageInput").value = text;
   };
+
+  recognition.onerror = () => {
+    alert("Не удалось распознать речь. Проверь доступ к микрофону.");
+  };
+
   recognition.start();
 }
 
-function toggleSidebar(){
+// VOICE OUTPUT
+function speakText(text) {
+  if (!("speechSynthesis" in window)) {
+    alert("Озвучка не поддерживается.");
+    return;
+  }
+
+  speechSynthesis.cancel();
+
+  const utterance = new SpeechSynthesisUtterance(text);
+  const selected = $("speechLanguage").value;
+
+  const language =
+    selected === "auto"
+      ? detectLanguage(text)
+      : selected;
+
+  utterance.lang = language;
+
+  const voices = speechSynthesis.getVoices();
+
+  let voice = voices.find(v =>
+    v.lang.toLowerCase() === language.toLowerCase()
+  );
+
+  if (!voice) {
+    const prefix = language.split("-")[0].toLowerCase();
+    voice = voices.find(v =>
+      v.lang.toLowerCase().startsWith(prefix)
+    );
+  }
+
+  if (voice) utterance.voice = voice;
+
+  speechSynthesis.speak(utterance);
+}
+
+function detectLanguage(text) {
+  if (/[ўқғҳ]/i.test(text)) return "uz-UZ";
+  if (/[а-яё]/i.test(text)) return "ru-RU";
+  return "en-US";
+}
+
+// SIDEBAR AND MENU
+function toggleSidebar() {
   $("sidebar").classList.toggle("open");
 }
 
-$("messageInput").addEventListener("keydown",e=>{
-  if(e.key==="Enter"&&!e.shiftKey){
-    e.preventDefault();
+function toggleMenu() {
+  $("menu").classList.toggle("show");
+}
+
+function closeMenu() {
+  $("menu").classList.remove("show");
+}
+
+document.addEventListener("click", e => {
+  if (!e.target.closest(".topright")) closeMenu();
+});
+
+function openSettings() {
+  closeMenu();
+  $("settingsModal").classList.add("show");
+}
+
+function closeSettings() {
+  $("settingsModal").classList.remove("show");
+}
+
+function saveSettings() {
+  localStorage.setItem(
+    "geniusai_input_language",
+    $("inputLanguage").value
+  );
+  localStorage.setItem(
+    "geniusai_speech_language",
+    $("speechLanguage").value
+  );
+  closeSettings();
+}
+
+function clearHistory() {
+  if (!confirm("Удалить всю историю чатов?")) return;
+
+  chats = [];
+  currentChat = null;
+  save();
+  closeMenu();
+  newChat();
+}
+
+function exportChats() {
+  const blob = new Blob(
+    [JSON.stringify(chats, null, 2)],
+    { type: "application/json" }
+  );
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "geniusai-history.json";
+  a.click();
+  URL.revokeObjectURL(url);
+  closeMenu();
+}
+
+// KEYBOARD
+$("messageInput").addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
     sendMessage();
   }
 });
 
-if(chats.length) currentChat=chats[0];
-else newChat();
+$("messageInput").addEventListener("input", () => {
+  const el = $("messageInput");
+  el.style.height = "auto";
+  el.style.height = Math.min(el.scrollHeight, 180) + "px";
+});
+
+// RESTORE SETTINGS
+$("inputLanguage").value =
+  localStorage.getItem("geniusai_input_language") || "ru-RU";
+
+$("speechLanguage").value =
+  localStorage.getItem("geniusai_speech_language") || "auto";
+
+// START
+if (chats.length) {
+  currentChat = chats[0];
+} else {
+  newChat();
+}
 
 renderAll();
 </script>
