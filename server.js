@@ -1,109 +1,262 @@
 
 const express = require("express");
 const cors = require("cors");
+const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
 
 const app = express();
-
 app.use(cors());
 app.use(express.json({ limit: "20mb" }));
 
-const API_KEY = process.env.GEMINI_API_KEY;
-const CHAT_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+const PORT = process.env.PORT || 3000;
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 const CLOUDFLARE_IMAGE_URL = process.env.CLOUDFLARE_IMAGE_URL;
 
-const TIMEOUT = 180000;
+const DATA_DIR = process.env.DATA_DIR || __dirname;
+const USERS_FILE = path.join(DATA_DIR, "geniusai-users.json");
 
-// Главная страница
+let users = [];
+
+try {
+  if (fs.existsSync(USERS_FILE)) {
+    users = JSON.parse(fs.readFileSync(USERS_FILE, "utf8"));
+  }
+  if (!Array.isArray(users)) users = [];
+} catch (err) {
+  console.error("Database error:", err.message);
+}
+
+const tokens = new Map();
+
+function saveUsers() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2));
+}
+
+function passwordHash(password, salt) {
+  return crypto.scryptSync(password, salt, 64).toString("hex");
+}
+
+function makeToken(userId) {
+  const token = crypto.randomBytes(32).toString("hex");
+  tokens.set(token, userId);
+  return token;
+}
+
+function auth(req, res, next) {
+  const token = (req.headers.authorization || "")
+    .replace(/^Bearer\s+/i, "");
+
+  const userId = tokens.get(token);
+  const user = users.find(u => u.id === userId);
+
+  if (!user) {
+    return res.status(401).json({
+      error: "Сессия закончилась. Войди снова."
+    });
+  }
+
+  req.user = user;
+  req.token = token;
+  next();
+}
+
 app.get("/", (req, res) => {
   res.json({
     name: "GeniusAI",
-    status: "online",
-    provider: "Gemini"
+    status: "online"
   });
 });
 
-// Проверка сервера
 app.get("/api/health", (req, res) => {
   res.json({
     status: "ok",
-    chat: Boolean(API_KEY),
+    chat: Boolean(GEMINI_API_KEY),
     image: Boolean(CLOUDFLARE_IMAGE_URL),
-    provider: "Gemini",
-    model: CHAT_MODEL
+    accounts: true,
+    model: GEMINI_MODEL
   });
 });
 
-// ЧАТ GENIUSAI
-app.post("/api/chat", async (req, res) => {
+// РЕГИСТРАЦИЯ
+app.post("/api/register", (req, res) => {
   try {
-    if (!API_KEY) {
-      return res.status(500).json({
-        error: "GEMINI_API_KEY не найден в Render Environment."
-      });
-    }
+    const username = String(req.body.username || "").trim();
+    const password = String(req.body.password || "");
 
-    const { message, history = [], image } = req.body;
-
-    if (!message && !image) {
+    if (!/^[a-zA-Z0-9_]{3,24}$/.test(username)) {
       return res.status(400).json({
-        error: "Напиши сообщение."
+        error: "Имя: 3–24 символа, английские буквы, цифры или _."
       });
     }
 
-    const contents = [];
-
-    // История диалога
-    if (Array.isArray(history)) {
-      for (const item of history.slice(-12)) {
-        if (!item.content) continue;
-
-        contents.push({
-          role:
-            item.role === "assistant" || item.role === "model"
-              ? "model"
-              : "user",
-          parts: [
-            {
-              text: String(item.content).slice(0, 5000)
-            }
-          ]
-        });
-      }
-    }
-
-    // Новое сообщение
-    const parts = [];
-
-    if (message) {
-      parts.push({
-        text: String(message)
+    if (password.length < 8 || password.length > 128) {
+      return res.status(400).json({
+        error: "Пароль должен содержать от 8 до 128 символов."
       });
     }
 
-    // Прикреплённое изображение
-    if (image && image.includes(",")) {
-      const [header, base64] = image.split(",", 2);
-      const mimeType = header.match(/data:(.*?);base64/)?.[1];
-
-      if (mimeType && base64) {
-        parts.push({
-          inline_data: {
-            mime_type: mimeType,
-            data: base64
-          }
-        });
-      }
+    if (users.some(u =>
+      u.username.toLowerCase() === username.toLowerCase()
+    )) {
+      return res.status(409).json({
+        error: "Это имя уже занято."
+      });
     }
 
-    contents.push({
-      role: "user",
-      parts
+    const salt = crypto.randomBytes(16).toString("hex");
+
+    const user = {
+      id: crypto.randomUUID(),
+      username,
+      salt,
+      passwordHash: passwordHash(password, salt),
+      createdAt: new Date().toISOString()
+    };
+
+    users.push(user);
+    saveUsers();
+
+    return res.json({
+      token: makeToken(user.id),
+      user: {
+        id: user.id,
+        username
+      }
     });
 
-    console.log("GeniusAI: отправка запроса Gemini...");
+  } catch (err) {
+    console.error("Register error:", err);
 
+    return res.status(500).json({
+      error: "Не удалось создать аккаунт."
+    });
+  }
+});
+
+// ВХОД
+app.post("/api/login", (req, res) => {
+  const username = String(req.body.username || "").trim();
+  const password = String(req.body.password || "");
+
+  const user = users.find(u =>
+    u.username.toLowerCase() === username.toLowerCase()
+  );
+
+  if (!user) {
+    return res.status(401).json({
+      error: "Неверное имя или пароль."
+    });
+  }
+
+  const actual = Buffer.from(
+    passwordHash(password, user.salt),
+    "hex"
+  );
+
+  const expected = Buffer.from(user.passwordHash, "hex");
+
+  if (
+    actual.length !== expected.length ||
+    !crypto.timingSafeEqual(actual, expected)
+  ) {
+    return res.status(401).json({
+      error: "Неверное имя или пароль."
+    });
+  }
+
+  return res.json({
+    token: makeToken(user.id),
+    user: {
+      id: user.id,
+      username: user.username
+    }
+  });
+});
+
+// ПРОВЕРКА АККАУНТА
+app.get("/api/me", auth, (req, res) => {
+  res.json({
+    user: {
+      id: req.user.id,
+      username: req.user.username
+    }
+  });
+});
+
+// ВЫХОД
+app.post("/api/logout", auth, (req, res) => {
+  tokens.delete(req.token);
+  res.json({ success: true });
+});
+
+// ЧАТ GEMINI
+app.post("/api/chat", auth, async (req, res) => {
+  if (!GEMINI_API_KEY) {
+    return res.status(503).json({
+      error: "Не настроен GEMINI_API_KEY."
+    });
+  }
+
+  const { message, history = [], image } = req.body || {};
+
+  if ((!message || !String(message).trim()) && !image) {
+    return res.status(400).json({
+      error: "Напиши сообщение или прикрепи изображение."
+    });
+  }
+
+  const contents = [];
+
+  if (Array.isArray(history)) {
+    for (const item of history.slice(-10)) {
+      if (!item || !item.content) continue;
+
+      contents.push({
+        role:
+          item.role === "assistant" || item.role === "model"
+            ? "model"
+            : "user",
+        parts: [{
+          text: String(item.content).slice(0, 5000)
+        }]
+      });
+    }
+  }
+
+  const parts = [];
+
+  if (message) {
+    parts.push({
+      text: String(message).slice(0, 12000)
+    });
+  }
+
+  if (image && typeof image === "string" && image.startsWith("data:")) {
+    const match = image.match(
+      /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s
+    );
+
+    if (match) {
+      parts.push({
+        inline_data: {
+          mime_type: match[1],
+          data: match[2]
+        }
+      });
+    }
+  }
+
+  contents.push({
+    role: "user",
+    parts
+  });
+
+  try {
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${CHAT_MODEL}:generateContent?key=${API_KEY}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
       {
         method: "POST",
         headers: {
@@ -112,18 +265,18 @@ app.post("/api/chat", async (req, res) => {
         body: JSON.stringify({
           contents,
           generationConfig: {
-            maxOutputTokens: 2048,
+            maxOutputTokens: 1200,
             temperature: 0.7
           }
         }),
-        signal: AbortSignal.timeout(TIMEOUT)
+        signal: AbortSignal.timeout(45000)
       }
     );
 
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      console.error("Gemini error:", data);
+      console.error("Gemini error:", response.status, data);
 
       if (response.status === 429) {
         return res.status(429).json({
@@ -133,7 +286,7 @@ app.post("/api/chat", async (req, res) => {
 
       if (response.status === 503) {
         return res.status(503).json({
-          error: "Gemini сейчас перегружен. Попробуй немного позже."
+          error: "Gemini сейчас перегружен. Попробуй позже."
         });
       }
 
@@ -143,112 +296,99 @@ app.post("/api/chat", async (req, res) => {
     }
 
     const reply = data.candidates?.[0]?.content?.parts
-      ?.map(part => part.text || "")
+      ?.map(p => p.text || "")
       .join("")
       .trim();
 
     if (!reply) {
-      console.error("Gemini returned no text:", data);
-
       return res.status(502).json({
-        error: "Gemini не вернул ответ. Попробуй ещё раз."
+        error: "Gemini не вернул ответ."
       });
     }
 
-    console.log("GeniusAI: ответ получен.");
+    return res.json({ reply });
 
-    return res.json({
-      reply
-    });
+  } catch (err) {
+    console.error("Chat error:", err);
 
-  } catch (error) {
-    console.error("Chat error:", error);
-
-    if (error.name === "TimeoutError" || error.name === "AbortError") {
+    if (
+      err.name === "TimeoutError" ||
+      err.name === "AbortError"
+    ) {
       return res.status(504).json({
-        error: "Gemini отвечает слишком долго. Попробуй ещё раз позже."
+        error: "Gemini не ответил за 45 секунд. Попробуй ещё раз."
       });
     }
 
     return res.status(500).json({
-      error: "Ошибка сервера: " + error.message
+      error: "Ошибка соединения с Gemini."
     });
   }
 });
 
 // ГЕНЕРАЦИЯ ИЗОБРАЖЕНИЙ
-app.post("/api/generate-image", async (req, res) => {
+app.post("/api/generate-image", auth, async (req, res) => {
+  if (!CLOUDFLARE_IMAGE_URL) {
+    return res.status(503).json({
+      error: "Не настроен CLOUDFLARE_IMAGE_URL."
+    });
+  }
+
+  const prompt = String(req.body?.prompt || "").trim();
+
+  if (!prompt) {
+    return res.status(400).json({
+      error: "Напиши описание изображения."
+    });
+  }
+
   try {
-    if (!CLOUDFLARE_IMAGE_URL) {
-      return res.status(500).json({
-        error: "CLOUDFLARE_IMAGE_URL не найден."
-      });
-    }
-
-    const { prompt } = req.body;
-
-    if (!prompt) {
-      return res.status(400).json({
-        error: "Напиши описание изображения."
-      });
-    }
-
-    console.log("GeniusAI: создание изображения...");
-
     const response = await fetch(CLOUDFLARE_IMAGE_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json"
       },
       body: JSON.stringify({ prompt }),
-      signal: AbortSignal.timeout(TIMEOUT)
+      signal: AbortSignal.timeout(90000)
     });
 
-    const contentType = response.headers.get("content-type") || "";
+    const type = response.headers.get("content-type") || "";
 
     if (!response.ok) {
-      const errorText = await response.text();
-
-      console.error("Cloudflare error:", errorText);
+      const detail = await response.text();
+      console.error("Cloudflare error:", response.status, detail);
 
       return res.status(response.status).json({
         error: "Не удалось создать изображение."
       });
     }
 
-    if (contentType.includes("application/json")) {
-      const data = await response.json();
-      return res.json(data);
-    }
-
-    if (contentType.startsWith("image/")) {
+    if (type.startsWith("image/")) {
       const buffer = Buffer.from(await response.arrayBuffer());
 
       return res.json({
-        image: `data:${contentType};base64,${buffer.toString("base64")}`
+        image: `data:${type};base64,${buffer.toString("base64")}`
       });
     }
 
+    if (type.includes("application/json")) {
+      return res.json(await response.json());
+    }
+
     return res.status(502).json({
-      error: "Неизвестный формат ответа Cloudflare."
+      error: "Cloudflare вернул неизвестный формат."
     });
 
-  } catch (error) {
-    console.error("Image error:", error);
+  } catch (err) {
+    console.error("Image error:", err);
 
     return res.status(500).json({
-      error: "Ошибка генерации изображения: " + error.message
+      error: "Ошибка генерации изображения."
     });
   }
 });
 
-// ЗАПУСК
-const PORT = process.env.PORT || 3000;
-
 app.listen(PORT, "0.0.0.0", () => {
-  console.log("================================");
-  console.log("       GENIUSAI ONLINE");
-  console.log("       Provider: Gemini");
-  console.log("       Image: Cloudflare");
-  console.log("================================");
+  console.log(`GeniusAI online on port ${PORT}`);
+  console.log(`Chat model: ${GEMINI_MODEL}`);
 });
