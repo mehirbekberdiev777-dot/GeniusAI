@@ -1,7 +1,8 @@
+
 {
   "name": "geniusai",
   "version": "1.0.0",
-  "description": "GeniusAI - Your personal AI assistant",
+  "description": "GeniusAI - AI Assistant",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
