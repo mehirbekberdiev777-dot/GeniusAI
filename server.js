@@ -1,4 +1,3 @@
-
 const express = require("express");
 const cors = require("cors");
 const crypto = require("crypto");
@@ -46,9 +45,7 @@ function makeToken(userId) {
 }
 
 function auth(req, res, next) {
-  const token = (req.headers.authorization || "")
-    .replace(/^Bearer\s+/i, "");
-
+  const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
   const userId = tokens.get(token);
   const user = users.find(u => u.id === userId);
 
@@ -80,7 +77,6 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// РЕГИСТРАЦИЯ
 app.post("/api/register", (req, res) => {
   try {
     const username = String(req.body.username || "").trim();
@@ -98,9 +94,7 @@ app.post("/api/register", (req, res) => {
       });
     }
 
-    if (users.some(u =>
-      u.username.toLowerCase() === username.toLowerCase()
-    )) {
+    if (users.some(u => u.username.toLowerCase() === username.toLowerCase())) {
       return res.status(409).json({
         error: "Это имя уже занято."
       });
@@ -136,13 +130,12 @@ app.post("/api/register", (req, res) => {
   }
 });
 
-// ВХОД
 app.post("/api/login", (req, res) => {
   const username = String(req.body.username || "").trim();
   const password = String(req.body.password || "");
 
-  const user = users.find(u =>
-    u.username.toLowerCase() === username.toLowerCase()
+  const user = users.find(
+    u => u.username.toLowerCase() === username.toLowerCase()
   );
 
   if (!user) {
@@ -151,11 +144,7 @@ app.post("/api/login", (req, res) => {
     });
   }
 
-  const actual = Buffer.from(
-    passwordHash(password, user.salt),
-    "hex"
-  );
-
+  const actual = Buffer.from(passwordHash(password, user.salt), "hex");
   const expected = Buffer.from(user.passwordHash, "hex");
 
   if (
@@ -176,7 +165,6 @@ app.post("/api/login", (req, res) => {
   });
 });
 
-// ПРОВЕРКА АККАУНТА
 app.get("/api/me", auth, (req, res) => {
   res.json({
     user: {
@@ -186,17 +174,18 @@ app.get("/api/me", auth, (req, res) => {
   });
 });
 
-// ВЫХОД
 app.post("/api/logout", auth, (req, res) => {
   tokens.delete(req.token);
-  res.json({ success: true });
+
+  res.json({
+    success: true
+  });
 });
 
-// ЧАТ GEMINI
 app.post("/api/chat", auth, async (req, res) => {
   if (!GEMINI_API_KEY) {
     return res.status(503).json({
-      error: "Не настроен GEMINI_API_KEY."
+      error: "На сервере не настроен GEMINI_API_KEY."
     });
   }
 
@@ -211,7 +200,7 @@ app.post("/api/chat", auth, async (req, res) => {
   const contents = [];
 
   if (Array.isArray(history)) {
-    for (const item of history.slice(-10)) {
+    for (const item of history.slice(-4)) {
       if (!item || !item.content) continue;
 
       contents.push({
@@ -220,7 +209,7 @@ app.post("/api/chat", auth, async (req, res) => {
             ? "model"
             : "user",
         parts: [{
-          text: String(item.content).slice(0, 5000)
+          text: String(item.content).slice(0, 1800)
         }]
       });
     }
@@ -230,7 +219,7 @@ app.post("/api/chat", auth, async (req, res) => {
 
   if (message) {
     parts.push({
-      text: String(message).slice(0, 12000)
+      text: String(message).slice(0, 8000)
     });
   }
 
@@ -265,18 +254,18 @@ app.post("/api/chat", auth, async (req, res) => {
         body: JSON.stringify({
           contents,
           generationConfig: {
-            maxOutputTokens: 1200,
-            temperature: 0.7
+            maxOutputTokens: 700,
+            temperature: 0.5
           }
         }),
-        signal: AbortSignal.timeout(45000)
+        signal: AbortSignal.timeout(120000)
       }
     );
 
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      console.error("Gemini error:", response.status, data);
+      console.error("Gemini API error:", response.status, data);
 
       if (response.status === 429) {
         return res.status(429).json({
@@ -302,7 +291,7 @@ app.post("/api/chat", auth, async (req, res) => {
 
     if (!reply) {
       return res.status(502).json({
-        error: "Gemini не вернул ответ."
+        error: "Gemini не вернул текстовый ответ."
       });
     }
 
@@ -311,12 +300,9 @@ app.post("/api/chat", auth, async (req, res) => {
   } catch (err) {
     console.error("Chat error:", err);
 
-    if (
-      err.name === "TimeoutError" ||
-      err.name === "AbortError"
-    ) {
+    if (err.name === "TimeoutError" || err.name === "AbortError") {
       return res.status(504).json({
-        error: "Gemini не ответил за 45 секунд. Попробуй ещё раз."
+        error: "Gemini не ответил за 120 секунд. Попробуй ещё раз."
       });
     }
 
@@ -326,7 +312,6 @@ app.post("/api/chat", auth, async (req, res) => {
   }
 });
 
-// ГЕНЕРАЦИЯ ИЗОБРАЖЕНИЙ
 app.post("/api/generate-image", auth, async (req, res) => {
   if (!CLOUDFLARE_IMAGE_URL) {
     return res.status(503).json({
@@ -356,7 +341,7 @@ app.post("/api/generate-image", auth, async (req, res) => {
 
     if (!response.ok) {
       const detail = await response.text();
-      console.error("Cloudflare error:", response.status, detail);
+      console.error("Cloudflare image error:", response.status, detail);
 
       return res.status(response.status).json({
         error: "Не удалось создать изображение."
