@@ -674,6 +674,12 @@ if(token){
  });
 }
 if(window.lucide)lucide.createIcons();
+ if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/service-worker.js")
+      .catch(error => console.error("PWA error:", error));
+  });
+ }
 </script>
 </body>
 </html>
