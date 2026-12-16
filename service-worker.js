@@ -1,5 +1,4 @@
-
-const CACHE_NAME = "geniusai-v1";
+const CACHE_NAME = "geniusai-v2";
 
 const APP_FILES = [
   "/",
@@ -9,8 +8,11 @@ const APP_FILES = [
 
 self.addEventListener("install", event => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(APP_FILES))
+    caches.open(CACHE_NAME).then(cache => {
+      return cache.addAll(APP_FILES);
+    })
   );
+
   self.skipWaiting();
 });
 
@@ -24,6 +26,7 @@ self.addEventListener("activate", event => {
       )
     )
   );
+
   self.clients.claim();
 });
 
@@ -37,6 +40,7 @@ self.addEventListener("fetch", event => {
   event.respondWith(
     fetch(event.request).catch(async () => {
       const cached = await caches.match(event.request);
+
       return cached || caches.match("/");
     })
   );
