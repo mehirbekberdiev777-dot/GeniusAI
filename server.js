@@ -37,9 +37,7 @@ if (!fs.existsSync(USERS_FILE)) {
 // СТАТИЧЕСКИЕ ФАЙЛЫ
 // ===============================
 
-if (fs.existsSync(PUBLIC_DIR)) {
-  app.use(express.static(__dirname));
-}
+app.use(express.static(__dirname));
 
 app.get("/", (req, res) => {
   const publicIndex = path.join(PUBLIC_DIR, "index.html");
