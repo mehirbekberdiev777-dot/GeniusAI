@@ -38,7 +38,7 @@ if (!fs.existsSync(USERS_FILE)) {
 // ===============================
 
 if (fs.existsSync(PUBLIC_DIR)) {
-  app.use(express.static(PUBLIC_DIR));
+  app.use(express.static(__dirname));
 }
 
 app.get("/", (req, res) => {
