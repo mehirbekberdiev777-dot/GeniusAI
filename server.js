@@ -1,3 +1,4 @@
+
 "use strict";
 
 const express = require("express");
@@ -13,266 +14,330 @@ const app = express();
 // =============================================
 
 const PORT = process.env.PORT || 3000;
+const DATA_DIR = process.env.DATA_DIR || __dirname;
 
-const OPENROUTER_API_KEY =
-  process.env.OPENROUTER_API_KEY || "";
+const USERS_FILE = path.join(DATA_DIR, "geniusai-users.json");
+const CHATS_FILE = path.join(DATA_DIR, "geniusai-chats.json");
+const SETTINGS_FILE = path.join(DATA_DIR, "geniusai-settings.enc");
+const MASTER_KEY_FILE = path.join(DATA_DIR, "geniusai-master.key");
 
-const OPENROUTER_MODEL =
-  process.env.OPENROUTER_MODEL ||
-  "google/gemini-2.0-flash-001";
+const SESSION_DURATION = 30 * 24 * 60 * 60 * 1000;
 
-const GEMINI_API_KEY =
-  process.env.GEMINI_API_KEY || "";
+fs.mkdirSync(DATA_DIR, { recursive: true });
 
-const GEMINI_MODEL =
-  process.env.GEMINI_MODEL ||
-  "gemini-3.5-flash-lite";
-
-const CLOUDFLARE_IMAGE_URL =
-  process.env.CLOUDFLARE_IMAGE_URL || "";
-
-const DATA_DIR =
-  process.env.DATA_DIR || __dirname;
-
-const USERS_FILE =
-  path.join(DATA_DIR, "geniusai-users.json");
-
-const CHATS_FILE =
-  path.join(DATA_DIR, "geniusai-chats.json");
-
-const SESSION_DURATION =
-  30 * 24 * 60 * 60 * 1000;
+if (typeof fetch !== "function" || !AbortSignal.timeout) {
+  throw new Error("GeniusAI requires Node.js 18 or newer.");
+}
 
 // =============================================
-// 2. APPLICATION SETTINGS
+// 2. ENCRYPTION
+// =============================================
+
+function getMasterKey() {
+  if (fs.existsSync(MASTER_KEY_FILE)) {
+    const key = fs.readFileSync(MASTER_KEY_FILE);
+
+    if (key.length !== 32) {
+      throw new Error("Invalid GeniusAI master key.");
+    }
+
+    return key;
+  }
+
+  const key = crypto.randomBytes(32);
+
+  fs.writeFileSync(MASTER_KEY_FILE, key, {
+    mode: 0o600,
+    flag: "wx"
+  });
+
+  console.log("GeniusAI master encryption key created.");
+  return key;
+}
+
+const MASTER_KEY = getMasterKey();
+
+function encryptData(value) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", MASTER_KEY, iv);
+
+  const encrypted = Buffer.concat([
+    cipher.update(JSON.stringify(value), "utf8"),
+    cipher.final()
+  ]);
+
+  return {
+    iv: iv.toString("base64"),
+    tag: cipher.getAuthTag().toString("base64"),
+    data: encrypted.toString("base64")
+  };
+}
+
+function decryptData(value) {
+  const decipher = crypto.createDecipheriv(
+    "aes-256-gcm",
+    MASTER_KEY,
+    Buffer.from(value.iv, "base64")
+  );
+
+  decipher.setAuthTag(Buffer.from(value.tag, "base64"));
+
+  const decrypted = Buffer.concat([
+    decipher.update(Buffer.from(value.data, "base64")),
+    decipher.final()
+  ]);
+
+  return JSON.parse(decrypted.toString("utf8"));
+}
+
+// =============================================
+// 3. APPLICATION
 // =============================================
 
 app.disable("x-powered-by");
-
 app.set("trust proxy", 1);
 
 app.use(cors({
   origin: true,
   methods: ["GET", "POST", "PUT", "DELETE"],
-  allowedHeaders: [
-    "Content-Type",
-    "Authorization"
-  ]
+  allowedHeaders: ["Content-Type", "Authorization"]
 }));
 
-app.use(express.json({
-  limit: "20mb"
-}));
-
-app.use(express.urlencoded({
-  extended: true,
-  limit: "2mb"
-}));
+app.use(express.json({ limit: "20mb" }));
+app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 
 // =============================================
-// 3. DATABASE STORAGE
+// 4. DATABASE
 // =============================================
-
-let users = [];
-let chats = [];
 
 function loadJSON(file, fallback) {
   try {
-    if (!fs.existsSync(file)) {
-      return fallback;
-    }
-
-    const data = JSON.parse(
-      fs.readFileSync(file, "utf8")
-    );
-
-    return data;
-
+    if (!fs.existsSync(file)) return fallback;
+    return JSON.parse(fs.readFileSync(file, "utf8"));
   } catch (error) {
-    console.error(
-      "Database read error:",
-      error.message
-    );
-
+    console.error("Database error:", error.message);
     return fallback;
   }
 }
 
 function saveJSON(file, data) {
-  fs.mkdirSync(DATA_DIR, {
-    recursive: true
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+
+  const temp = file + ".tmp";
+
+  fs.writeFileSync(temp, JSON.stringify(data, null, 2), {
+    encoding: "utf8",
+    mode: 0o600
   });
 
-  const temporaryFile = file + ".tmp";
-
-  fs.writeFileSync(
-    temporaryFile,
-    JSON.stringify(data, null, 2),
-    {
-      encoding: "utf8",
-      mode: 0o600
-    }
-  );
-
-  fs.renameSync(
-    temporaryFile,
-    file
-  );
+  fs.renameSync(temp, file);
 }
 
-users = loadJSON(
-  USERS_FILE,
-  []
-);
+let users = loadJSON(USERS_FILE, []);
+let chats = loadJSON(CHATS_FILE, []);
 
-chats = loadJSON(
-  CHATS_FILE,
-  []
-);
-
-if (!Array.isArray(users)) {
-  users = [];
-}
-
-if (!Array.isArray(chats)) {
-  chats = [];
-}
-
-// =============================================
-// 4. DATABASE HELPERS
-// =============================================
+if (!Array.isArray(users)) users = [];
+if (!Array.isArray(chats)) chats = [];
 
 function saveUsers() {
-  saveJSON(
-    USERS_FILE,
-    users
-  );
+  saveJSON(USERS_FILE, users);
 }
 
 function saveChats() {
-  saveJSON(
-    CHATS_FILE,
-    chats
-  );
-}
-
-function findUserById(id) {
-  return users.find(
-    user => user.id === id
-  );
-}
-
-function findUserByUsername(username) {
-  return users.find(
-    user =>
-      user.username.toLowerCase() ===
-      username.toLowerCase()
-  );
+  saveJSON(CHATS_FILE, chats);
 }
 
 function createId() {
   return crypto.randomUUID();
 }
 
+function findUserById(id) {
+  return users.find(user => user.id === id);
+}
+
+function findUserByUsername(username) {
+  return users.find(user =>
+    user.username.toLowerCase() === username.toLowerCase()
+  );
+}
+
 // =============================================
-// 5. PASSWORD SECURITY
+// 5. ENVIRONMENT MANAGER
+// =============================================
+
+let environmentSettings = {};
+
+function loadEnvironmentSettings() {
+  if (!fs.existsSync(SETTINGS_FILE)) return {};
+
+  try {
+    return decryptData(
+      JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf8"))
+    );
+  } catch (error) {
+    console.error("Cannot decrypt environment settings.");
+    throw new Error("Environment settings could not be decrypted.");
+  }
+}
+
+function saveEnvironmentSettings() {
+  saveJSON(SETTINGS_FILE, encryptData(environmentSettings));
+}
+
+environmentSettings = loadEnvironmentSettings();
+
+const ALLOWED_SETTINGS = {
+  OPENROUTER_API_KEY: {
+    secret: true,
+    provider: "openrouter"
+  },
+  OPENROUTER_MODEL: {
+    secret: false,
+    provider: "openrouter"
+  },
+  GEMINI_API_KEY: {
+    secret: true,
+    provider: "gemini"
+  },
+  GEMINI_MODEL: {
+    secret: false,
+    provider: "gemini"
+  },
+  CLOUDFLARE_IMAGE_URL: {
+    secret: true,
+    provider: "cloudflare"
+  }
+};
+
+function getSetting(name) {
+  if (Object.prototype.hasOwnProperty.call(environmentSettings, name)) {
+    return environmentSettings[name];
+  }
+
+  return process.env[name] || "";
+}
+
+function getAIConfig() {
+  return {
+    openRouterKey: getSetting("OPENROUTER_API_KEY"),
+    openRouterModel:
+      getSetting("OPENROUTER_MODEL") || "google/gemini-2.0-flash-001",
+    geminiKey: getSetting("GEMINI_API_KEY"),
+    geminiModel:
+      getSetting("GEMINI_MODEL") || "gemini-3.5-flash-lite",
+    imageURL: getSetting("CLOUDFLARE_IMAGE_URL")
+  };
+}
+
+// =============================================
+// 6. OWNER ACTIVATION
+// =============================================
+
+let ownerSetupHash = null;
+let ownerSetupExpires = 0;
+
+function hasOwner() {
+  return users.some(user => user.role === "OWNER");
+}
+
+function createOwnerSetupCode() {
+  if (hasOwner()) return;
+
+  const code = crypto.randomBytes(18).toString("hex");
+
+  ownerSetupHash = crypto
+    .createHash("sha256")
+    .update(code)
+    .digest("hex");
+
+  ownerSetupExpires = Date.now() + 30 * 60 * 1000;
+
+  console.log("");
+  console.log("========================================");
+  console.log(" GENIUSAI OWNER ACTIVATION");
+  console.log("========================================");
+  console.log("Create/login as username: Mehirbek");
+  console.log("ONE-TIME OWNER CODE:");
+  console.log(code);
+  console.log("Expires in 30 minutes.");
+  console.log("========================================");
+  console.log("");
+}
+
+function requireOwner(req, res, next) {
+  if (!req.user || req.user.role !== "OWNER") {
+    return res.status(403).json({
+      success: false,
+      error: "Доступ разрешён только владельцу GeniusAI."
+    });
+  }
+
+  next();
+}
+
+// =============================================
+// 7. PASSWORD SECURITY
 // =============================================
 
 function createSalt() {
-  return crypto
-    .randomBytes(32)
-    .toString("hex");
+  return crypto.randomBytes(32).toString("hex");
 }
 
 function hashPassword(password, salt) {
-  return crypto
-    .scryptSync(password, salt, 64)
-    .toString("hex");
+  return crypto.scryptSync(password, salt, 64).toString("hex");
 }
 
-function verifyPassword(
-  password,
-  salt,
-  expectedHash
-) {
-  const actual = Buffer.from(
-    hashPassword(password, salt),
-    "hex"
-  );
+function verifyPassword(password, salt, expectedHash) {
+  if (!salt || !expectedHash) return false;
 
-  const expected = Buffer.from(
-    expectedHash,
-    "hex"
-  );
+  const actual = Buffer.from(hashPassword(password, salt), "hex");
+  const expected = Buffer.from(expectedHash, "hex");
 
-  return (
-    actual.length === expected.length &&
-    crypto.timingSafeEqual(
-      actual,
-      expected
-    )
-  );
+  return actual.length === expected.length &&
+    crypto.timingSafeEqual(actual, expected);
 }
-
-// =============================================
-// 6. USER PUBLIC DATA
-// =============================================
 
 function publicUser(user) {
   return {
     id: user.id,
     username: user.username,
+    role: user.role || "FAMILY",
     createdAt: user.createdAt
   };
 }
 
+// Existing accounts remain FAMILY unless already OWNER.
+let migrated = false;
+
+for (const user of users) {
+  if (!user.role) {
+    user.role = "FAMILY";
+    migrated = true;
+  }
+}
+
+if (migrated) saveUsers();
+
 // =============================================
-// 7. SESSION MANAGEMENT
+// 8. SESSIONS
 // =============================================
 
 const sessions = new Map();
 
 function createSession(userId) {
-  const token = crypto
-    .randomBytes(48)
-    .toString("hex");
+  const token = crypto.randomBytes(48).toString("hex");
 
   sessions.set(token, {
     userId,
-    createdAt: Date.now(),
-    expiresAt:
-      Date.now() + SESSION_DURATION
+    expiresAt: Date.now() + SESSION_DURATION
   });
 
   return token;
 }
 
-function deleteSession(token) {
-  sessions.delete(token);
-}
-
-function cleanupSessions() {
-  const now = Date.now();
-
-  for (const [token, session] of sessions) {
-    if (session.expiresAt < now) {
-      sessions.delete(token);
-    }
-  }
-}
-
-// =============================================
-// 8. AUTHENTICATION MIDDLEWARE
-// =============================================
-
 function auth(req, res, next) {
-  const authorization =
-    req.headers.authorization || "";
-
-  const token = authorization.replace(
-    /^Bearer\s+/i,
-    ""
-  );
+  const authorization = req.headers.authorization || "";
+  const token = authorization.replace(/^Bearer\s+/i, "");
 
   if (!token) {
     return res.status(401).json({
@@ -283,28 +348,19 @@ function auth(req, res, next) {
 
   const session = sessions.get(token);
 
-  if (!session) {
-    return res.status(401).json({
-      success: false,
-      error: "Сессия недействительна."
-    });
-  }
-
-  if (session.expiresAt < Date.now()) {
-    deleteSession(token);
+  if (!session || session.expiresAt < Date.now()) {
+    sessions.delete(token);
 
     return res.status(401).json({
       success: false,
-      error: "Сессия истекла. Войди снова."
+      error: "Сессия недействительна или истекла."
     });
   }
 
-  const user = findUserById(
-    session.userId
-  );
+  const user = findUserById(session.userId);
 
   if (!user) {
-    deleteSession(token);
+    sessions.delete(token);
 
     return res.status(401).json({
       success: false,
@@ -324,27 +380,15 @@ function auth(req, res, next) {
 
 const rateLimits = new Map();
 
-function rateLimit(
-  name,
-  maximum,
-  duration
-) {
+function rateLimit(name, maximum, duration) {
   return (req, res, next) => {
-    const ip =
-      req.ip ||
-      req.socket.remoteAddress ||
-      "unknown";
-
+    const ip = req.ip || req.socket.remoteAddress || "unknown";
     const key = name + ":" + ip;
-
     const now = Date.now();
 
     let entry = rateLimits.get(key);
 
-    if (
-      !entry ||
-      now >= entry.resetAt
-    ) {
+    if (!entry || now >= entry.resetAt) {
       entry = {
         count: 0,
         resetAt: now + duration
@@ -352,30 +396,12 @@ function rateLimit(
     }
 
     entry.count++;
-
-    rateLimits.set(
-      key,
-      entry
-    );
-
-    res.setHeader(
-      "RateLimit-Limit",
-      maximum
-    );
-
-    res.setHeader(
-      "RateLimit-Remaining",
-      Math.max(
-        0,
-        maximum - entry.count
-      )
-    );
+    rateLimits.set(key, entry);
 
     if (entry.count > maximum) {
       return res.status(429).json({
         success: false,
-        error:
-          "Слишком много запросов. Попробуй позже."
+        error: "Слишком много запросов. Попробуй позже."
       });
     }
 
@@ -388,81 +414,47 @@ function rateLimit(
 // =============================================
 
 function cleanText(value, maximum = 12000) {
-  if (typeof value !== "string") {
-    return "";
-  }
-
-  return value
-    .trim()
-    .slice(0, maximum);
+  if (typeof value !== "string") return "";
+  return value.trim().slice(0, maximum);
 }
 
 function validUsername(username) {
-  return /^[a-zA-Z0-9_]{3,24}$/.test(
-    username
-  );
+  return /^[a-zA-Z0-9_]{3,24}$/.test(username);
 }
 
 function validPassword(password) {
-  return (
-    typeof password === "string" &&
+  return typeof password === "string" &&
     password.length >= 8 &&
-    password.length <= 128
-  );
+    password.length <= 128;
 }
 
 // =============================================
-// 11. WEBSITE ROUTES
+// 11. WEBSITE AND PWA
 // =============================================
 
 app.get("/", (req, res) => {
-  const index = path.join(
-    __dirname,
-    "index.html"
-  );
+  const file = path.join(__dirname, "index.html");
 
-  if (fs.existsSync(index)) {
-    return res.sendFile(index);
-  }
+  if (fs.existsSync(file)) return res.sendFile(file);
 
-  res.json({
-    name: "GeniusAI",
-    status: "online"
-  });
+  res.json({ name: "GeniusAI", status: "online" });
 });
 
-app.get(
-  "/geniusai-logo.png",
-  (req, res) => {
-    const logo = path.join(
-      __dirname,
-      "geniusai-logo.png"
-    );
+app.get("/geniusai-logo.png", (req, res) => {
+  const file = path.join(__dirname, "geniusai-logo.png");
 
-    if (!fs.existsSync(logo)) {
-      return res.status(404).end();
-    }
+  if (!fs.existsSync(file)) return res.status(404).end();
 
-    res.sendFile(logo);
-  }
-);
-
-// =============================================
-// 11.1 PWA FILES
-// =============================================
+  res.sendFile(file);
+});
 
 app.get("/manifest.json", (req, res) => {
   res.set("Cache-Control", "no-cache");
   res.type("application/manifest+json");
 
-  res.sendFile(
-    path.join(__dirname, "manifest.json"),
-    error => {
-      if (error && !res.headersSent) {
-        res.status(404).end();
-      }
-    }
-  );
+  res.sendFile(path.join(__dirname, "manifest.json"), error => {
+    if (error && !res.headersSent) res.status(404).end();
+  });
 });
 
 app.get("/service-worker.js", (req, res) => {
@@ -470,80 +462,50 @@ app.get("/service-worker.js", (req, res) => {
   res.set("Service-Worker-Allowed", "/");
   res.type("application/javascript");
 
-  res.sendFile(
-    path.join(__dirname, "service-worker.js"),
-    error => {
-      if (error && !res.headersSent) {
-        res.status(404).end();
-      }
-    }
-  );
-});
-
-// =============================================
-// 12. HEALTH CHECK
-// =============================================
-
-app.get("/api/health", (req, res) => {
-  res.json({
-    name: "GeniusAI",
-    status: "online",
-
-    chatConfigured: Boolean(
-      OPENROUTER_API_KEY ||
-      GEMINI_API_KEY
-    ),
-
-    imageConfigured: Boolean(
-      CLOUDFLARE_IMAGE_URL
-    ),
-
-    accounts: true,
-
-    primaryAI: OPENROUTER_API_KEY
-      ? "OpenRouter"
-      : null,
-
-    fallbackAI: GEMINI_API_KEY
-      ? "Gemini"
-      : null,
-
-    model: OPENROUTER_API_KEY
-      ? OPENROUTER_MODEL
-      : GEMINI_MODEL,
-
-    uptime: Math.floor(
-      process.uptime()
-    ),
-
-    timestamp: new Date().toISOString()
+  res.sendFile(path.join(__dirname, "service-worker.js"), error => {
+    if (error && !res.headersSent) res.status(404).end();
   });
 });
 
 // =============================================
-// 13. APPLICATION INFORMATION
+// 12. HEALTH AND INFORMATION
 // =============================================
 
-app.get("/api/info", (req, res) => {
+app.get("/api/health", (req, res) => {
+  const config = getAIConfig();
+
   res.json({
     name: "GeniusAI",
-    version: "2.1",
     status: "online",
+    chatConfigured: Boolean(config.openRouterKey || config.geminiKey),
+    imageConfigured: Boolean(config.imageURL),
+    accounts: true,
+    primaryAI: config.openRouterKey ? "OpenRouter" : null,
+    fallbackAI: config.geminiKey ? "Gemini" : null,
+    model: config.openRouterKey
+      ? config.openRouterModel
+      : config.geminiModel,
+    uptime: Math.floor(process.uptime()),
+    timestamp: new Date().toISOString()
+  });
+});
 
+app.get("/api/info", (req, res) => {
+  const config = getAIConfig();
+
+  res.json({
+    name: "GeniusAI",
+    version: "3.1",
+    status: "online",
     features: {
       accounts: true,
       authentication: true,
-      chat: Boolean(
-        OPENROUTER_API_KEY ||
-        GEMINI_API_KEY
-      ),
-      automaticFallback: Boolean(
-        OPENROUTER_API_KEY &&
-        GEMINI_API_KEY
-      ),
-      imageGeneration: Boolean(
-        CLOUDFLARE_IMAGE_URL
-      ),
+      ownerPanel: true,
+      environmentManager: true,
+      encryptedSettings: true,
+      chat: Boolean(config.openRouterKey || config.geminiKey),
+      automaticFallback: Boolean(config.openRouterKey && config.geminiKey),
+      imageGeneration: Boolean(config.imageURL),
       chatHistory: true,
       fileText: true,
       voice: "browser"
@@ -552,160 +514,177 @@ app.get("/api/info", (req, res) => {
 });
 
 // =============================================
-// 14. REGISTER
+// 13. REGISTER
 // =============================================
 
-app.post(
-  "/api/register",
-  rateLimit(
-    "register",
-    10,
-    15 * 60 * 1000
-  ),
-  (req, res) => {
-    try {
-      const username = cleanText(
-        req.body?.username,
-        24
-      );
+app.post("/api/register", rateLimit("register", 10, 900000), (req, res) => {
+  try {
+    const username = cleanText(req.body?.username, 24);
+    const password = req.body?.password || "";
 
-      const password =
-        req.body?.password || "";
-
-      if (!validUsername(username)) {
-        return res.status(400).json({
-          success: false,
-          error:
-            "Имя должно содержать 3–24 английских символа, цифры или _."
-        });
-      }
-
-      if (!validPassword(password)) {
-        return res.status(400).json({
-          success: false,
-          error:
-            "Пароль должен содержать от 8 до 128 символов."
-        });
-      }
-
-      if (
-        findUserByUsername(username)
-      ) {
-        return res.status(409).json({
-          success: false,
-          error: "Это имя уже занято."
-        });
-      }
-
-      const salt = createSalt();
-
-      const user = {
-        id: createId(),
-        username,
-        salt,
-        passwordHash:
-          hashPassword(password, salt),
-        createdAt:
-          new Date().toISOString()
-      };
-
-      users.push(user);
-
-      saveUsers();
-
-      const token = createSession(
-        user.id
-      );
-
-      return res.status(201).json({
-        success: true,
-        token,
-        user: publicUser(user)
-      });
-
-    } catch (error) {
-      console.error(
-        "Registration error:",
-        error
-      );
-
-      return res.status(500).json({
+    if (!validUsername(username)) {
+      return res.status(400).json({
         success: false,
-        error: "Не удалось создать аккаунт."
+        error: "Имя: 3–24 английских символа, цифры или _."
       });
     }
+
+    if (!validPassword(password)) {
+      return res.status(400).json({
+        success: false,
+        error: "Пароль должен содержать от 8 до 128 символов."
+      });
+    }
+
+    if (findUserByUsername(username)) {
+      return res.status(409).json({
+        success: false,
+        error: "Это имя уже занято."
+      });
+    }
+
+    const salt = createSalt();
+
+    const user = {
+      id: createId(),
+      username,
+      salt,
+      passwordHash: hashPassword(password, salt),
+      role: "FAMILY",
+      createdAt: new Date().toISOString()
+    };
+
+    users.push(user);
+    saveUsers();
+
+    const token = createSession(user.id);
+
+    res.status(201).json({
+      success: true,
+      token,
+      user: publicUser(user)
+    });
+  } catch (error) {
+    console.error("Registration error:", error);
+
+    res.status(500).json({
+      success: false,
+      error: "Не удалось создать аккаунт."
+    });
   }
-);
+});
 
 // =============================================
-// 15. LOGIN
+// 14. LOGIN
 // =============================================
 
-app.post(
-  "/api/login",
-  rateLimit(
-    "login",
-    15,
-    15 * 60 * 1000
-  ),
-  (req, res) => {
-    try {
-      const username = cleanText(
-        req.body?.username,
-        24
-      );
+app.post("/api/login", rateLimit("login", 15, 900000), (req, res) => {
+  try {
+    const username = cleanText(req.body?.username, 24);
+    const password = req.body?.password || "";
+    const user = findUserByUsername(username);
 
-      const password =
-        req.body?.password || "";
-
-      const user =
-        findUserByUsername(username);
-
-      if (
-        !user ||
-        typeof password !== "string" ||
-        password.length > 128
-      ) {
-        return res.status(401).json({
-          success: false,
-          error: "Неверное имя или пароль."
-        });
-      }
-
-      if (
-        !verifyPassword(
-          password,
-          user.salt,
-          user.passwordHash
-        )
-      ) {
-        return res.status(401).json({
-          success: false,
-          error: "Неверное имя или пароль."
-        });
-      }
-
-      const token = createSession(
-        user.id
-      );
-
-      return res.json({
-        success: true,
-        token,
-        user: publicUser(user)
-      });
-
-    } catch (error) {
-      console.error(
-        "Login error:",
-        error
-      );
-
-      return res.status(500).json({
+    if (
+      !user ||
+      typeof password !== "string" ||
+      password.length > 128 ||
+      !verifyPassword(password, user.salt, user.passwordHash)
+    ) {
+      return res.status(401).json({
         success: false,
-        error: "Ошибка входа."
+        error: "Неверное имя или пароль."
       });
     }
+
+    const token = createSession(user.id);
+
+    res.json({
+      success: true,
+      token,
+      user: publicUser(user)
+    });
+  } catch (error) {
+    console.error("Login error:", error);
+
+    res.status(500).json({
+      success: false,
+      error: "Ошибка входа."
+    });
+  }
+});
+
+// =============================================
+// 15. OWNER STATUS AND CLAIM
+// =============================================
+
+app.get("/api/admin/owner-status", auth, (req, res) => {
+  res.json({
+    success: true,
+    ownerActivated: hasOwner(),
+    canClaim:
+      !hasOwner() &&
+      req.user.username.toLowerCase() === "mehirbek" &&
+      Boolean(ownerSetupHash) &&
+      Date.now() <= ownerSetupExpires
+  });
+});
+
+app.post(
+  "/api/admin/claim-owner",
+  auth,
+  rateLimit("owner-claim", 5, 900000),
+  (req, res) => {
+    if (hasOwner()) {
+      return res.status(403).json({
+        success: false,
+        error: "Владелец уже активирован."
+      });
+    }
+
+    if (req.user.username.toLowerCase() !== "mehirbek") {
+      return res.status(403).json({
+        success: false,
+        error: "Для активации требуется аккаунт Mehirbek."
+      });
+    }
+
+    if (!ownerSetupHash || Date.now() > ownerSetupExpires) {
+      return res.status(403).json({
+        success: false,
+        error: "Код активации отсутствует или истёк. Перезапусти сервер."
+      });
+    }
+
+    const code = cleanText(req.body?.code, 100);
+
+    const submittedHash = crypto
+      .createHash("sha256")
+      .update(code)
+      .digest("hex");
+
+    const a = Buffer.from(ownerSetupHash, "hex");
+    const b = Buffer.from(submittedHash, "hex");
+
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return res.status(403).json({
+        success: false,
+        error: "Неверный код активации."
+      });
+    }
+
+    req.user.role = "OWNER";
+    saveUsers();
+
+    ownerSetupHash = null;
+    ownerSetupExpires = 0;
+
+    console.log("GeniusAI OWNER activated:", req.user.username);
+
+    res.json({
+      success: true,
+      message: "Владелец GeniusAI успешно активирован.",
+      user: publicUser(req.user)
+    });
   }
 );
 
@@ -713,439 +692,491 @@ app.post(
 // 16. CURRENT USER
 // =============================================
 
-app.get(
-  "/api/me",
-  auth,
-  (req, res) => {
-    res.json({
-      success: true,
-      user: publicUser(req.user)
-    });
-  }
-);
+app.get("/api/me", auth, (req, res) => {
+  res.json({
+    success: true,
+    user: publicUser(req.user)
+  });
+});
 
 // =============================================
 // 17. LOGOUT
 // =============================================
 
-app.post(
-  "/api/logout",
+app.post("/api/logout", auth, (req, res) => {
+  sessions.delete(req.token);
+  res.json({ success: true });
+});
+
+// =============================================
+// 18. ENVIRONMENT SETTINGS API
+// =============================================
+
+app.get("/api/admin/settings", auth, requireOwner, (req, res) => {
+  const settings = Object.entries(ALLOWED_SETTINGS).map(([name, info]) => {
+    const value = getSetting(name);
+
+    return {
+      name,
+      secret: info.secret,
+      configured: Boolean(value),
+      value: info.secret
+        ? (value ? "••••••••" : "")
+        : value,
+      provider: info.provider
+    };
+  });
+
+  res.json({
+    success: true,
+    settings
+  });
+});
+
+app.put("/api/admin/settings", auth, requireOwner, (req, res) => {
+  const name = cleanText(req.body?.name, 100);
+  const value = req.body?.value;
+
+  if (!Object.prototype.hasOwnProperty.call(ALLOWED_SETTINGS, name)) {
+    return res.status(400).json({
+      success: false,
+      error: "Эта настройка не разрешена."
+    });
+  }
+
+  if (typeof value !== "string" || value.length > 10000) {
+    return res.status(400).json({
+      success: false,
+      error: "Неверное значение настройки."
+    });
+  }
+
+  const trimmed = value.trim();
+
+  if (!trimmed) {
+    return res.status(400).json({
+      success: false,
+      error: "Значение не может быть пустым. Для удаления используй DELETE."
+    });
+  }
+
+  environmentSettings[name] = trimmed;
+
+  try {
+    saveEnvironmentSettings();
+  } catch (error) {
+    console.error("Settings save error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      error: "Не удалось сохранить настройку."
+    });
+  }
+
+  res.json({
+    success: true,
+    message: "Настройка сохранена."
+  });
+});
+
+app.delete(
+  "/api/admin/settings/:name",
   auth,
+  requireOwner,
   (req, res) => {
-    deleteSession(req.token);
+    const name = req.params.name;
+
+    if (!Object.prototype.hasOwnProperty.call(ALLOWED_SETTINGS, name)) {
+      return res.status(400).json({
+        success: false,
+        error: "Неизвестная настройка."
+      });
+    }
+
+    const previous = environmentSettings[name];
+    delete environmentSettings[name];
+
+    try {
+      saveEnvironmentSettings();
+    } catch (error) {
+      if (previous !== undefined) {
+        environmentSettings[name] = previous;
+      }
+
+      return res.status(500).json({
+        success: false,
+        error: "Не удалось удалить настройку."
+      });
+    }
 
     res.json({
-      success: true
+      success: true,
+      message: "Настройка удалена."
     });
   }
 );
 
 // =============================================
-// 18. CHAT HISTORY HELPERS
+// 19. AI SERVICE CATALOG
+// =============================================
+
+const AI_SERVICES = [
+  ["Midjourney", "Изображения", "Внешняя интеграция; проверь доступность API."],
+  ["FLUX 3", "Изображения", "Нужно подключение совместимого API."],
+  ["Nano Banana 2", "Изображения", "Нужно подключение совместимого API."],
+  ["GPT Image 2", "Изображения", "Нужно подключение совместимого API."],
+  ["Recraft AI", "Изображения и дизайн", "Нужно подключение API."],
+  ["Adobe Firefly", "Изображения", "Нужно подключение API."],
+  ["SeeDream", "Изображения", "Нужно подключение API."],
+  ["Ideogram 4.5", "Изображения", "Нужно подключение API."],
+  ["Krea", "Изображения", "Нужно подключение API."],
+  ["Stable Diffusion", "Изображения", "Нужен сервер или совместимый API."],
+  ["ChatGPT", "Текст", "Нужно подключение API."],
+  ["Leonardo AI", "Изображения", "Нужно подключение API."],
+  ["Grammarly", "Проверка текста", "Нужно подключение API."],
+  ["Socratic", "Обучение", "Нет подтверждённого публичного API."],
+  ["Undetectable AI", "Обработка текста", "Проверь условия и доступность API."],
+  ["Notta", "Расшифровка аудио", "Нужно подключение API."],
+  ["ElevenLabs", "Голос", "Нужно подключение API."],
+  ["Reface AI", "Видео", "Нужно подключение API."],
+  ["Synthesia", "Видео", "Нужно подключение API."],
+  ["Mapify", "Интеллект-карты", "Нужно подключение API."],
+  ["Gamma AI", "Презентации", "Нужно подключение API."],
+  ["Udio", "Музыка", "Проверь доступность официальной интеграции."],
+  ["PimEyes", "Поиск изображений", "Не подключено; учитывай конфиденциальность."]
+];
+
+app.get("/api/admin/integrations", auth, requireOwner, (req, res) => {
+  res.json({
+    success: true,
+    services: AI_SERVICES.map(([name, category, note]) => ({
+      name,
+      category,
+      note,
+      status: "not_connected"
+    }))
+  });
+});
+
+// =============================================
+// 20. TEST API CONNECTIONS
+// =============================================
+
+app.post(
+  "/api/admin/test/:provider",
+  auth,
+  requireOwner,
+  async (req, res) => {
+    const config = getAIConfig();
+    const provider = req.params.provider;
+
+    try {
+      if (provider === "openrouter") {
+        if (!config.openRouterKey) {
+          return res.status(400).json({
+            success: false,
+            error: "OpenRouter API key не настроен."
+          });
+        }
+
+        const response = await fetch(
+          "https://openrouter.ai/api/v1/models",
+          {
+            headers: {
+              Authorization: `Bearer ${config.openRouterKey}`
+            },
+            signal: AbortSignal.timeout(20000)
+          }
+        );
+
+        if (!response.ok) {
+          return res.status(502).json({
+            success: false,
+            error: `OpenRouter вернул HTTP ${response.status}.`
+          });
+        }
+
+        return res.json({
+          success: true,
+          provider,
+          message: "OpenRouter подключён."
+        });
+      }
+
+      if (provider === "gemini") {
+        if (!config.geminiKey) {
+          return res.status(400).json({
+            success: false,
+            error: "Gemini API key не настроен."
+          });
+        }
+
+        const response = await fetch(
+          "https://generativelanguage.googleapis.com/v1beta/models?key=" +
+          encodeURIComponent(config.geminiKey),
+          {
+            signal: AbortSignal.timeout(20000)
+          }
+        );
+
+        if (!response.ok) {
+          return res.status(502).json({
+            success: false,
+            error: `Gemini вернул HTTP ${response.status}.`
+          });
+        }
+
+        return res.json({
+          success: true,
+          provider,
+          message: "Gemini подключён."
+        });
+      }
+
+      return res.status(400).json({
+        success: false,
+        error: "Проверка этого провайдера пока не реализована."
+      });
+    } catch (error) {
+      console.error("Provider test error:", error.message);
+
+      res.status(502).json({
+        success: false,
+        error: "Не удалось проверить подключение."
+      });
+    }
+  }
+);
+
+// =============================================
+// 21. CHAT HISTORY
 // =============================================
 
 function userChats(userId) {
-  return chats.filter(
-    chat => chat.userId === userId
-  );
+  return chats.filter(chat => chat.userId === userId);
 }
 
 function findChat(chatId, userId) {
-  return chats.find(
-    chat =>
-      chat.id === chatId &&
-      chat.userId === userId
+  return chats.find(chat =>
+    chat.id === chatId && chat.userId === userId
   );
 }
 
-// =============================================
-// 19. GET CHATS
-// =============================================
+app.get("/api/chats", auth, (req, res) => {
+  const result = userChats(req.user.id).map(chat => ({
+    id: chat.id,
+    title: chat.title,
+    createdAt: chat.createdAt,
+    updatedAt: chat.updatedAt,
+    messages: chat.messages
+  }));
 
-app.get(
-  "/api/chats",
-  auth,
-  (req, res) => {
-    const result = userChats(
-      req.user.id
-    ).map(chat => ({
-      id: chat.id,
-      title: chat.title,
-      createdAt: chat.createdAt,
-      updatedAt: chat.updatedAt,
-      messages: chat.messages
-    }));
+  res.json({ success: true, chats: result });
+});
 
-    res.json({
-      success: true,
-      chats: result
+app.post("/api/chats", auth, (req, res) => {
+  const now = new Date().toISOString();
+
+  const chat = {
+    id: createId(),
+    userId: req.user.id,
+    title: cleanText(req.body?.title || "Новый чат", 120),
+    messages: [],
+    createdAt: now,
+    updatedAt: now
+  };
+
+  chats.push(chat);
+  saveChats();
+
+  res.status(201).json({ success: true, chat });
+});
+
+app.delete("/api/chats/:id", auth, (req, res) => {
+  const index = chats.findIndex(chat =>
+    chat.id === req.params.id && chat.userId === req.user.id
+  );
+
+  if (index === -1) {
+    return res.status(404).json({
+      success: false,
+      error: "Чат не найден."
     });
   }
-);
 
-// =============================================
-// 20. CREATE CHAT
-// =============================================
+  chats.splice(index, 1);
+  saveChats();
 
-app.post(
-  "/api/chats",
-  auth,
-  (req, res) => {
-    const title = cleanText(
-      req.body?.title || "Новый чат",
-      120
-    );
+  res.json({ success: true });
+});
 
-    const chat = {
-      id: createId(),
-      userId: req.user.id,
-      title,
-      messages: [],
-      createdAt:
-        new Date().toISOString(),
-      updatedAt:
-        new Date().toISOString()
-    };
+app.delete("/api/chats", auth, (req, res) => {
+  chats = chats.filter(chat => chat.userId !== req.user.id);
+  saveChats();
 
-    chats.push(chat);
+  res.json({ success: true });
+});
 
-    saveChats();
+app.post("/api/chats/:id/messages", auth, (req, res) => {
+  const chat = findChat(req.params.id, req.user.id);
 
-    res.status(201).json({
-      success: true,
-      chat
+  if (!chat) {
+    return res.status(404).json({
+      success: false,
+      error: "Чат не найден."
     });
   }
-);
 
-// =============================================
-// 21. DELETE CHAT
-// =============================================
-
-app.delete(
-  "/api/chats/:id",
-  auth,
-  (req, res) => {
-    const index = chats.findIndex(
-      chat =>
-        chat.id === req.params.id &&
-        chat.userId === req.user.id
-    );
-
-    if (index === -1) {
-      return res.status(404).json({
-        success: false,
-        error: "Чат не найден."
-      });
-    }
-
-    chats.splice(index, 1);
-
-    saveChats();
-
-    res.json({
-      success: true
+  if (!Array.isArray(req.body?.messages)) {
+    return res.status(400).json({
+      success: false,
+      error: "Неверный формат сообщений."
     });
   }
-);
 
-// =============================================
-// 22. DELETE ALL CHATS
-// =============================================
+  chat.messages = req.body.messages.slice(-100).map(item => ({
+    role: item.role === "assistant" ? "assistant" : "user",
+    content: cleanText(item.content, 12000),
+    createdAt: item.createdAt || new Date().toISOString()
+  }));
 
-app.delete(
-  "/api/chats",
-  auth,
-  (req, res) => {
-    chats = chats.filter(
-      chat => chat.userId !== req.user.id
-    );
+  chat.updatedAt = new Date().toISOString();
+  saveChats();
 
-    saveChats();
+  res.json({ success: true, chat });
+});
 
-    res.json({
-      success: true
+app.put("/api/chats/:id", auth, (req, res) => {
+  const chat = findChat(req.params.id, req.user.id);
+
+  if (!chat) {
+    return res.status(404).json({
+      success: false,
+      error: "Чат не найден."
     });
   }
-);
 
-// =============================================
-// 23. SAVE CHAT MESSAGES
-// =============================================
+  const title = cleanText(req.body?.title, 120);
 
-app.post(
-  "/api/chats/:id/messages",
-  auth,
-  (req, res) => {
-    const chat = findChat(
-      req.params.id,
-      req.user.id
-    );
-
-    if (!chat) {
-      return res.status(404).json({
-        success: false,
-        error: "Чат не найден."
-      });
-    }
-
-    const messages = req.body?.messages;
-
-    if (!Array.isArray(messages)) {
-      return res.status(400).json({
-        success: false,
-        error: "Неверный формат сообщений."
-      });
-    }
-
-    chat.messages = messages
-      .slice(-100)
-      .map(item => ({
-        role:
-          item.role === "assistant"
-            ? "assistant"
-            : "user",
-
-        content: cleanText(
-          item.content,
-          12000
-        ),
-
-        createdAt:
-          item.createdAt ||
-          new Date().toISOString()
-      }));
-
-    chat.updatedAt =
-      new Date().toISOString();
-
-    saveChats();
-
-    res.json({
-      success: true,
-      chat
+  if (!title) {
+    return res.status(400).json({
+      success: false,
+      error: "Название не может быть пустым."
     });
   }
-);
+
+  chat.title = title;
+  chat.updatedAt = new Date().toISOString();
+  saveChats();
+
+  res.json({ success: true, chat });
+});
 
 // =============================================
-// 24. RENAME CHAT
-// =============================================
-
-app.put(
-  "/api/chats/:id",
-  auth,
-  (req, res) => {
-    const chat = findChat(
-      req.params.id,
-      req.user.id
-    );
-
-    if (!chat) {
-      return res.status(404).json({
-        success: false,
-        error: "Чат не найден."
-      });
-    }
-
-    const title = cleanText(
-      req.body?.title,
-      120
-    );
-
-    if (!title) {
-      return res.status(400).json({
-        success: false,
-        error: "Название не может быть пустым."
-      });
-    }
-
-    chat.title = title;
-
-    chat.updatedAt =
-      new Date().toISOString();
-
-    saveChats();
-
-    res.json({
-      success: true,
-      chat
-    });
-  }
-);
-
-// =============================================
-// 25. AI HISTORY NORMALIZATION
+// 22. AI HISTORY
 // =============================================
 
 function normalizeHistory(history) {
-  if (!Array.isArray(history)) {
-    return [];
-  }
+  if (!Array.isArray(history)) return [];
 
   return history
     .slice(-10)
-    .filter(item =>
-      item &&
-      typeof item.content === "string"
-    )
+    .filter(item => item && typeof item.content === "string")
     .map(item => ({
       role:
-        item.role === "assistant" ||
-        item.role === "model"
+        item.role === "assistant" || item.role === "model"
           ? "assistant"
           : "user",
-
-      content: cleanText(
-        item.content,
-        5000
-      )
+      content: cleanText(item.content, 5000)
     }));
 }
 
 // =============================================
-// 26. OPENROUTER REQUEST
+// 23. OPENROUTER
 // =============================================
 
-async function askOpenRouter(
-  message,
-  history,
-  image
-) {
-  const messages = [
-    {
-      role: "system",
-      content:
-        "Ты GeniusAI — полезный, точный и дружелюбный AI-ассистент. Отвечай на языке пользователя. Не выдумывай факты. Используй Markdown, когда это удобно."
-    }
-  ];
+async function askOpenRouter(message, history, image) {
+  const config = getAIConfig();
 
-  for (const item of normalizeHistory(history)) {
-    messages.push(item);
-  }
+  const messages = [{
+    role: "system",
+    content:
+      "Ты GeniusAI — полезный, точный и дружелюбный AI-ассистент. Отвечай на языке пользователя. Не выдумывай факты. Используй Markdown, когда удобно."
+  }];
+
+  messages.push(...normalizeHistory(history));
 
   let content = message;
 
-  if (
-    image &&
-    typeof image === "string" &&
-    image.startsWith("data:image/")
-  ) {
+  if (image && typeof image === "string" && image.startsWith("data:image/")) {
     content = [
       {
         type: "text",
-        text:
-          message ||
-          "Проанализируй изображение."
+        text: message || "Проанализируй изображение."
       },
       {
         type: "image_url",
-        image_url: {
-          url: image
-        }
+        image_url: { url: image }
       }
     ];
   }
 
-  messages.push({
-    role: "user",
-    content
-  });
+  messages.push({ role: "user", content });
 
   const response = await fetch(
     "https://openrouter.ai/api/v1/chat/completions",
     {
       method: "POST",
-
       headers: {
-        "Authorization":
-          `Bearer ${OPENROUTER_API_KEY}`,
-
-        "Content-Type":
-          "application/json",
-
-        "HTTP-Referer":
-          "https://geniusai-shgw.onrender.com",
-
-        "X-Title":
-          "GeniusAI"
+        Authorization: `Bearer ${config.openRouterKey}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://geniusai-shgw.onrender.com",
+        "X-Title": "GeniusAI"
       },
-
       body: JSON.stringify({
-        model: OPENROUTER_MODEL,
+        model: config.openRouterModel,
         messages,
         temperature: 0.7,
         max_tokens: 1500
       }),
-
       signal: AbortSignal.timeout(45000)
     }
   );
 
-  const data = await response
-    .json()
-    .catch(() => ({}));
+  const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
     throw new Error(
-      data.error?.message ||
-      `OpenRouter error ${response.status}`
+      data.error?.message || `OpenRouter error ${response.status}`
     );
   }
 
-  const reply =
-    data.choices?.[0]?.message?.content;
+  const reply = data.choices?.[0]?.message?.content;
 
-  if (
-    typeof reply !== "string" ||
-    !reply.trim()
-  ) {
-    throw new Error(
-      "OpenRouter не вернул ответ."
-    );
+  if (typeof reply !== "string" || !reply.trim()) {
+    throw new Error("OpenRouter не вернул ответ.");
   }
 
   return reply.trim();
 }
 
 // =============================================
-// 27. GEMINI REQUEST
+// 24. GEMINI
 // =============================================
 
-async function askGemini(
-  message,
-  history,
-  image
-) {
-  const contents = [];
+async function askGemini(message, history, image) {
+  const config = getAIConfig();
 
-  for (const item of normalizeHistory(history)) {
-    contents.push({
-      role:
-        item.role === "assistant"
-          ? "model"
-          : "user",
+  const contents = normalizeHistory(history).map(item => ({
+    role: item.role === "assistant" ? "model" : "user",
+    parts: [{ text: item.content }]
+  }));
 
-      parts: [
-        {
-          text: item.content
-        }
-      ]
-    });
-  }
+  const parts = [{
+    text: message || "Проанализируй изображение."
+  }];
 
-  const parts = [
-    {
-      text:
-        message ||
-        "Проанализируй изображение."
-    }
-  ];
-
-  if (
-    image &&
-    typeof image === "string"
-  ) {
+  if (image && typeof image === "string") {
     const match = image.match(
       /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s
     );
@@ -1160,327 +1191,209 @@ async function askGemini(
     }
   }
 
-  contents.push({
-    role: "user",
-    parts
-  });
+  contents.push({ role: "user", parts });
 
   const response = await fetch(
     "https://generativelanguage.googleapis.com/v1beta/models/" +
-    encodeURIComponent(GEMINI_MODEL) +
+    encodeURIComponent(config.geminiModel) +
     ":generateContent?key=" +
-    encodeURIComponent(GEMINI_API_KEY),
-
+    encodeURIComponent(config.geminiKey),
     {
       method: "POST",
-
-      headers: {
-        "Content-Type":
-          "application/json"
-      },
-
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents,
-
         systemInstruction: {
-          parts: [
-            {
-              text:
-                "Ты GeniusAI — полезный, точный и дружелюбный AI-ассистент. Отвечай на языке пользователя."
-            }
-          ]
+          parts: [{
+            text: "Ты GeniusAI — полезный, точный и дружелюбный AI-ассистент. Отвечай на языке пользователя."
+          }]
         },
-
         generationConfig: {
           maxOutputTokens: 1500,
           temperature: 0.7
         }
       }),
-
       signal: AbortSignal.timeout(45000)
     }
   );
 
-  const data = await response
-    .json()
-    .catch(() => ({}));
+  const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
     throw new Error(
-      data.error?.message ||
-      `Gemini error ${response.status}`
+      data.error?.message || `Gemini error ${response.status}`
     );
   }
 
-  const reply = data.candidates?.[0]
-    ?.content?.parts
+  const reply = data.candidates?.[0]?.content?.parts
     ?.map(part => part.text || "")
     .join("")
     .trim();
 
-  if (!reply) {
-    throw new Error(
-      "Gemini не вернул ответ."
-    );
-  }
+  if (!reply) throw new Error("Gemini не вернул ответ.");
 
   return reply;
 }
 
 // =============================================
-// 28. MAIN AI ROUTER
+// 25. MAIN AI ROUTER
 // =============================================
 
-async function generateAIResponse(
-  message,
-  history,
-  image
-) {
+async function generateAIResponse(message, history, image) {
+  const config = getAIConfig();
+
   let openRouterError = null;
   let geminiError = null;
 
-  if (OPENROUTER_API_KEY) {
+  if (config.openRouterKey) {
     try {
-      const reply = await askOpenRouter(
-        message,
-        history,
-        image
-      );
-
       return {
-        reply,
+        reply: await askOpenRouter(message, history, image),
         provider: "OpenRouter",
-        model: OPENROUTER_MODEL,
+        model: config.openRouterModel,
         fallback: false
       };
-
     } catch (error) {
       openRouterError = error;
-
-      console.error(
-        "OpenRouter unavailable:",
-        error.message
-      );
+      console.error("OpenRouter unavailable:", error.message);
     }
   }
 
-  if (GEMINI_API_KEY) {
+  if (config.geminiKey) {
     try {
-      const reply = await askGemini(
-        message,
-        history,
-        image
-      );
-
       return {
-        reply,
+        reply: await askGemini(message, history, image),
         provider: "Gemini",
-        model: GEMINI_MODEL,
-        fallback: Boolean(
-          OPENROUTER_API_KEY
-        )
+        model: config.geminiModel,
+        fallback: Boolean(config.openRouterKey)
       };
-
     } catch (error) {
       geminiError = error;
-
-      console.error(
-        "Gemini unavailable:",
-        error.message
-      );
+      console.error("Gemini unavailable:", error.message);
     }
   }
 
   throw new Error(
     "Все AI-провайдеры временно недоступны. " +
-    (openRouterError?.message || "") +
-    " " +
+    (openRouterError?.message || "") + " " +
     (geminiError?.message || "")
   );
 }
 
 // =============================================
-// 29. CHAT API
+// 26. CHAT API
 // =============================================
 
 app.post(
   "/api/chat",
   auth,
-  rateLimit(
-    "chat",
-    40,
-    60 * 1000
-  ),
+  rateLimit("chat", 40, 60000),
   async (req, res) => {
     try {
-      const message = cleanText(
-        req.body?.message,
-        12000
-      );
-
-      const history =
-        normalizeHistory(
-          req.body?.history
-        );
-
-      const image =
-        req.body?.image || null;
+      const message = cleanText(req.body?.message, 12000);
+      const history = normalizeHistory(req.body?.history);
+      const image = req.body?.image || null;
+      const config = getAIConfig();
 
       if (!message && !image) {
         return res.status(400).json({
           success: false,
-          error:
-            "Напиши сообщение или прикрепи изображение."
+          error: "Напиши сообщение или прикрепи изображение."
         });
       }
 
       if (
         image &&
-        (
-          typeof image !== "string" ||
-          image.length > 15 * 1024 * 1024
-        )
+        (typeof image !== "string" || image.length > 15 * 1024 * 1024)
       ) {
         return res.status(400).json({
           success: false,
-          error:
-            "Изображение слишком большое или имеет неверный формат."
+          error: "Изображение слишком большое или имеет неверный формат."
         });
       }
 
-      if (
-        !OPENROUTER_API_KEY &&
-        !GEMINI_API_KEY
-      ) {
+      if (!config.openRouterKey && !config.geminiKey) {
         return res.status(503).json({
           success: false,
-          error:
-            "AI-провайдеры не настроены."
+          error: "AI-провайдеры не настроены."
         });
       }
 
-      const result =
-        await generateAIResponse(
-          message,
-          history,
-          image
-        );
+      const result = await generateAIResponse(message, history, image);
 
-      return res.json({
+      res.json({
         success: true,
         reply: result.reply,
         provider: result.provider,
         model: result.model,
         fallback: result.fallback
       });
-
     } catch (error) {
-      console.error(
-        "Chat error:",
-        error
-      );
+      console.error("Chat error:", error.message);
 
-      return res.status(503).json({
+      res.status(503).json({
         success: false,
-        error:
-          "GeniusAI сейчас не может ответить. Попробуй ещё раз."
+        error: "GeniusAI сейчас не может ответить. Попробуй ещё раз."
       });
     }
   }
 );
 
 // =============================================
-// 30. IMAGE GENERATION
+// 27. IMAGE GENERATION
 // =============================================
 
 app.post(
   "/api/generate-image",
   auth,
-  rateLimit(
-    "image",
-    10,
-    60 * 1000
-  ),
+  rateLimit("image", 10, 60000),
   async (req, res) => {
     try {
-      if (!CLOUDFLARE_IMAGE_URL) {
+      const config = getAIConfig();
+
+      if (!config.imageURL) {
         return res.status(503).json({
           success: false,
-          error:
-            "Генерация изображений не настроена."
+          error: "Генерация изображений не настроена."
         });
       }
 
-      const prompt = cleanText(
-        req.body?.prompt,
-        2000
-      );
+      const prompt = cleanText(req.body?.prompt, 2000);
 
       if (!prompt) {
         return res.status(400).json({
           success: false,
-          error:
-            "Напиши описание изображения."
+          error: "Напиши описание изображения."
         });
       }
 
-      const response = await fetch(
-        CLOUDFLARE_IMAGE_URL,
-        {
-          method: "POST",
-
-          headers: {
-            "Content-Type":
-              "application/json"
-          },
-
-          body: JSON.stringify({
-            prompt
-          }),
-
-          signal: AbortSignal.timeout(
-            90000
-          )
-        }
-      );
+      const response = await fetch(config.imageURL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt }),
+        signal: AbortSignal.timeout(90000)
+      });
 
       if (!response.ok) {
-        console.error(
-          "Cloudflare status:",
-          response.status
-        );
-
         return res.status(502).json({
           success: false,
-          error:
-            "Сервис изображений временно недоступен."
+          error: "Сервис изображений временно недоступен."
         });
       }
 
-      const type =
-        response.headers.get(
-          "content-type"
-        ) || "";
+      const type = response.headers.get("content-type") || "";
 
       if (type.startsWith("image/")) {
-        const buffer = Buffer.from(
-          await response.arrayBuffer()
-        );
+        const buffer = Buffer.from(await response.arrayBuffer());
 
         return res.json({
           success: true,
-
-          image:
-            `data:${type};base64,` +
-            buffer.toString("base64")
+          image: `data:${type};base64,${buffer.toString("base64")}`
         });
       }
 
-      if (
-        type.includes("application/json")
-      ) {
-        const data =
-          await response.json();
+      if (type.includes("application/json")) {
+        const data = await response.json();
 
         return res.json({
           success: true,
@@ -1488,198 +1401,133 @@ app.post(
         });
       }
 
-      return res.status(502).json({
+      res.status(502).json({
         success: false,
-        error:
-          "Неизвестный формат ответа генератора."
+        error: "Неизвестный формат ответа генератора."
       });
-
     } catch (error) {
-      console.error(
-        "Image generation error:",
-        error
-      );
+      console.error("Image generation error:", error.message);
 
-      return res.status(502).json({
+      res.status(502).json({
         success: false,
-        error:
-          "Не удалось создать изображение."
+        error: "Не удалось создать изображение."
       });
     }
   }
 );
 
 // =============================================
-// 31. TEXT READING API
+// 28. TEXT READING
 // =============================================
 
-app.post(
-  "/api/read-text",
-  auth,
-  (req, res) => {
-    const text = cleanText(
-      req.body?.text,
-      30000
-    );
+app.post("/api/read-text", auth, (req, res) => {
+  const text = cleanText(req.body?.text, 30000);
 
-    if (!text) {
-      return res.status(400).json({
-        success: false,
-        error: "Нет текста."
-      });
-    }
-
-    res.json({
-      success: true,
-      text
-    });
-  }
-);
-
-// =============================================
-// 32. ACCOUNT STATISTICS
-// =============================================
-
-app.get(
-  "/api/account",
-  auth,
-  (req, res) => {
-    const ownChats = userChats(
-      req.user.id
-    );
-
-    res.json({
-      success: true,
-
-      account: {
-        ...publicUser(req.user),
-        chatCount: ownChats.length,
-        messageCount:
-          ownChats.reduce(
-            (total, chat) =>
-              total +
-              (chat.messages?.length || 0),
-            0
-          )
-      }
-    });
-  }
-);
-
-// =============================================
-// 33. SERVER STATUS
-// =============================================
-
-app.get(
-  "/api/status",
-  (req, res) => {
-    res.json({
-      name: "GeniusAI",
-      status: "online",
-      uptime: process.uptime(),
-      memory: process.memoryUsage().rss,
-      timestamp: Date.now()
-    });
-  }
-);
-
-// =============================================
-// 34. NOT FOUND
-// =============================================
-
-app.use(
-  (req, res) => {
-    res.status(404).json({
+  if (!text) {
+    return res.status(400).json({
       success: false,
-      error: "API endpoint не найден.",
-      path: req.path
+      error: "Нет текста."
     });
   }
-);
+
+  res.json({ success: true, text });
+});
 
 // =============================================
-// 35. GLOBAL ERROR HANDLER
+// 29. ACCOUNT STATISTICS
 // =============================================
 
-app.use(
-  (error, req, res, next) => {
-    console.error(
-      "Unhandled error:",
-      error
-    );
+app.get("/api/account", auth, (req, res) => {
+  const ownChats = userChats(req.user.id);
 
-    if (res.headersSent) {
-      return next(error);
+  res.json({
+    success: true,
+    account: {
+      ...publicUser(req.user),
+      chatCount: ownChats.length,
+      messageCount: ownChats.reduce(
+        (total, chat) => total + (chat.messages?.length || 0),
+        0
+      )
     }
-
-    res.status(500).json({
-      success: false,
-      error:
-        "Внутренняя ошибка GeniusAI."
-    });
-  }
-);
+  });
+});
 
 // =============================================
-// 36. PERIODIC CLEANUP
+// 30. SERVER STATUS
+// =============================================
+
+app.get("/api/status", (req, res) => {
+  res.json({
+    name: "GeniusAI",
+    status: "online",
+    uptime: process.uptime(),
+    memory: process.memoryUsage().rss,
+    timestamp: Date.now()
+  });
+});
+
+// =============================================
+// 31. NOT FOUND
+// =============================================
+
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    error: "API endpoint не найден.",
+    path: req.path
+  });
+});
+
+// =============================================
+// 32. GLOBAL ERROR HANDLER
+// =============================================
+
+app.use((error, req, res, next) => {
+  console.error("Unhandled error:", error);
+
+  if (res.headersSent) return next(error);
+
+  res.status(500).json({
+    success: false,
+    error: "Внутренняя ошибка GeniusAI."
+  });
+});
+
+// =============================================
+// 33. CLEANUP
 // =============================================
 
 setInterval(() => {
-  cleanupSessions();
-
   const now = Date.now();
 
+  for (const [token, session] of sessions) {
+    if (session.expiresAt < now) sessions.delete(token);
+  }
+
   for (const [key, entry] of rateLimits) {
-    if (entry.resetAt < now) {
-      rateLimits.delete(key);
-    }
+    if (entry.resetAt < now) rateLimits.delete(key);
   }
 }, 10 * 60 * 1000).unref();
 
 // =============================================
-// 37. START SERVER
+// 34. START SERVER
 // =============================================
 
-app.listen(
-  PORT,
-  "0.0.0.0",
-  () => {
-    console.log("");
-    console.log("================================");
-    console.log("        GENIUSAI ONLINE");
-    console.log("================================");
+app.listen(PORT, "0.0.0.0", () => {
+  console.log("");
+  console.log("================================");
+  console.log("        GENIUSAI ONLINE");
+  console.log("================================");
+  console.log("Port:", PORT);
+  console.log("Registered users:", users.length);
+  console.log("Stored chats:", chats.length);
+  console.log("Owner activated:", hasOwner());
+  console.log("Environment Manager: enabled");
+  console.log("Encrypted settings: enabled");
+  console.log("================================");
 
-    console.log(
-      "Port:",
-      PORT
-    );
-
-    console.log(
-      "OpenRouter:",
-      Boolean(OPENROUTER_API_KEY)
-    );
-
-    console.log(
-      "Gemini fallback:",
-      Boolean(GEMINI_API_KEY)
-    );
-
-    console.log(
-      "Image generation:",
-      Boolean(CLOUDFLARE_IMAGE_URL)
-    );
-
-    console.log(
-      "Registered users:",
-      users.length
-    );
-
-    console.log(
-      "Stored chats:",
-      chats.length
-    );
-
-    console.log("================================");
-    console.log("");
+  if (!hasOwner()) {
+    createOwnerSetupCode();
   }
-);
+});
