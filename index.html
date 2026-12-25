@@ -1,10 +1,11 @@
+
 <!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#111111">
- <link rel="manifest" href="/manifest.json">
+<link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/geniusai-logo.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="GeniusAI">
@@ -80,7 +81,7 @@ button{cursor:pointer;color:inherit}
 .popover{position:relative}
 .modal-back{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;padding:15px;z-index:50}
 .modal-back.open{display:flex}
-.modal{width:min(390px,100%);background:#191919;border:1px solid #444;border-radius:18px;padding:22px}
+.modal{width:min(390px,100%);background:#191919;border:1px solid #444;border-radius:18px;padding:22px;max-height:90vh;overflow:auto}
 .modal input{width:100%;padding:13px;margin:7px 0;background:#080808;border:1px solid #444;border-radius:9px;color:white}
 .modal button.primary{width:100%;padding:13px;background:white;color:black;border:0;border-radius:9px;font-weight:bold;margin-top:10px}
 .modal p{color:#aaa;font-size:13px}
@@ -88,6 +89,11 @@ button{cursor:pointer;color:inherit}
 .error{color:#ff7777;font-size:12px;min-height:18px}
 .toast{position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#333;padding:10px 17px;border-radius:20px;display:none;z-index:90}
 .status{font-size:12px;color:#aaa;margin:0 5px 8px}
+.owner-setting{border:1px solid #383838;border-radius:12px;padding:12px;margin:12px 0}
+.owner-setting label{display:block;font-size:13px;font-weight:bold;margin-bottom:5px}
+.owner-setting input{margin:5px 0 10px}
+.owner-setting button{margin-top:5px}
+.owner-heading{margin:20px 0 8px}
 @media(max-width:700px){
 .sidebar{position:fixed;top:0;bottom:0;left:0;transform:translateX(-110%);transition:.2s;box-shadow:10px 0 40px #000}
 .sidebar.open{transform:translateX(0)}
@@ -111,6 +117,9 @@ button{cursor:pointer;color:inherit}
  </div>
  <button class="sidebtn" id="newChat"><i data-lucide="plus"></i> Новый чат</button>
  <button class="sidebtn" id="searchChats"><i data-lucide="search"></i> Найти чат</button>
+ <button class="sidebtn" id="ownerBtn" style="display:none">
+  <i data-lucide="shield-check"></i> Панель владельца
+ </button>
  <div class="section">ИСТОРИЯ</div>
  <div class="history" id="history"></div>
  <div class="account">
@@ -137,11 +146,9 @@ button{cursor:pointer;color:inherit}
    <button class="iconbtn" id="moreBtn"><i data-lucide="ellipsis"></i></button>
   </div>
  </header>
-
  <section class="chat" id="chat">
   <div class="messages" id="messages"></div>
  </section>
-
  <footer class="composer-wrap">
   <div class="composer">
    <div class="status" id="status"></div>
@@ -184,6 +191,30 @@ button{cursor:pointer;color:inherit}
   <button class="sidebtn" id="logoutBtn" style="display:none">Выйти из аккаунта</button>
  </div>
 </div>
+
+<!-- OWNER PANEL -->
+<div class="modal-back" id="ownerModal">
+ <div class="modal" style="width:min(520px,100%)">
+  <h2>👑 Панель владельца</h2>
+  <div id="ownerActivation">
+   <p>Активация владельца GeniusAI</p>
+   <input id="ownerCode" placeholder="ONE-TIME OWNER CODE" autocomplete="off">
+   <button class="primary" id="claimOwner">Активировать OWNER</button>
+  </div>
+  <div id="ownerSettings" style="display:none">
+   <h3 class="owner-heading">⚙️ Environment Manager</h3>
+   <p>Настройки API хранятся на сервере в зашифрованном виде. Секретные ключи не отображаются после сохранения.</p>
+   <div id="settingsList"></div>
+   <hr style="border-color:#444;margin:20px 0">
+   <h3 class="owner-heading">Проверка подключений</h3>
+   <button class="sidebtn" id="testOpenRouter">Проверить OpenRouter</button>
+   <button class="sidebtn" id="testGemini">Проверить Gemini</button>
+   <p id="ownerMessage" class="error"></p>
+  </div>
+  <button class="sidebtn" id="closeOwner">Закрыть</button>
+ </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -226,8 +257,13 @@ function newChat(){
 }
 function updateAccount(){
  $("accountName").textContent=user?.username||"Гость";
- $("accountStatus").textContent=user?"Аккаунт GeniusAI":"Без входа";
+ $("accountStatus").textContent=user?(user.role==="OWNER"?"OWNER":"Аккаунт GeniusAI"):"Без входа";
  $("accountAvatar").textContent=user?.username?.[0]?.toUpperCase()||"?";
+ $("ownerBtn").style.display=
+  token&&(
+   user?.username?.toLowerCase()==="mehirbek"||
+   user?.role==="OWNER"
+  )?"block":"none";
 }
 function openAuth(){
  authMode="login";
@@ -252,6 +288,7 @@ function setUser(u,t){
  updateAccount();
  $("authModal").classList.remove("open");
  toast("Аккаунт готов!");
+ loadOwnerPanel();
 }
 async function authRequest(){
  const username=$("username").value.trim();
@@ -555,6 +592,204 @@ function addFile(file){
   toast("Поддерживаются изображения и TXT-файлы");
  }
 }
+
+/* =========================================
+   OWNER PANEL AND ENVIRONMENT MANAGER
+========================================= */
+
+async function loadOwnerPanel(){
+ if(!token){
+  $("ownerBtn").style.display="none";
+  return;
+ }
+ try{
+  const r=await fetch(API+"/api/admin/owner-status",{
+   headers:authHeaders()
+  });
+  if(!r.ok)return;
+  const d=await r.json();
+  $("ownerBtn").style.display=
+   user?.username?.toLowerCase()==="mehirbek"||
+   user?.role==="OWNER"?"block":"none";
+  if(d.ownerActivated&&user?.role!=="OWNER"){
+   $("ownerBtn").style.display="none";
+  }
+ }catch(e){
+  console.error("Owner status:",e);
+ }
+}
+
+async function openOwnerPanel(){
+ if(!token){
+  toast("Сначала войди в аккаунт");
+  openAuth();
+  return;
+ }
+ $("ownerModal").classList.add("open");
+ $("ownerMessage").textContent="";
+ $("ownerActivation").style.display="block";
+ $("ownerSettings").style.display="none";
+ try{
+  const r=await fetch(API+"/api/admin/owner-status",{
+   headers:authHeaders()
+  });
+  const d=await r.json();
+  if(!r.ok)throw Error(d.error||"Ошибка доступа");
+
+  if(user?.role==="OWNER"){
+   $("ownerActivation").style.display="none";
+   $("ownerSettings").style.display="block";
+   await loadSettings();
+  }else if(d.ownerActivated){
+   $("ownerActivation").style.display="none";
+   $("ownerMessage").textContent="Владелец уже активирован.";
+  }
+ }catch(e){
+  $("ownerMessage").textContent=e.message;
+ }
+}
+
+async function loadSettings(){
+ const el=$("settingsList");
+ el.innerHTML="Загрузка настроек...";
+ try{
+  const r=await fetch(API+"/api/admin/settings",{
+   headers:authHeaders()
+  });
+  const d=await r.json();
+  if(!r.ok)throw Error(d.error||"Не удалось загрузить настройки");
+  el.innerHTML="";
+  (d.settings||[]).forEach(s=>{
+   const box=document.createElement("div");
+   box.className="owner-setting";
+
+   const label=document.createElement("label");
+   label.textContent=s.name;
+
+   const input=document.createElement("input");
+   input.placeholder=s.secret
+    ?(s.configured?"Настроено — введи новый ключ для замены":"Вставь API-ключ")
+    :"Введи значение";
+   input.value=s.secret?"":(s.value||"");
+   input.autocomplete="off";
+
+   const status=document.createElement("p");
+   status.textContent=s.configured?"✓ Настроено":"Не настроено";
+
+   const saveBtn=document.createElement("button");
+   saveBtn.className="sidebtn";
+   saveBtn.textContent="Сохранить";
+   saveBtn.onclick=()=>saveSetting(s.name,input.value);
+
+   const deleteBtn=document.createElement("button");
+   deleteBtn.className="sidebtn";
+   deleteBtn.textContent="Удалить настройку";
+   deleteBtn.onclick=()=>deleteSetting(s.name);
+
+   box.append(label,input,status,saveBtn,deleteBtn);
+   el.append(box);
+  });
+  if(!d.settings?.length){
+   el.textContent="Настройки не найдены.";
+  }
+ }catch(e){
+  el.textContent=e.message;
+ }
+}
+
+async function saveSetting(name,value){
+ if(!value.trim()){
+  toast("Введи значение");
+  return;
+ }
+ try{
+  const r=await fetch(API+"/api/admin/settings",{
+   method:"PUT",
+   headers:{"Content-Type":"application/json",...authHeaders()},
+   body:JSON.stringify({name,value})
+  });
+  const d=await r.json();
+  if(!r.ok)throw Error(d.error||"Ошибка сохранения");
+  toast("Настройка сохранена");
+  await loadSettings();
+ }catch(e){
+  $("ownerMessage").textContent=e.message;
+ }
+}
+
+async function deleteSetting(name){
+ if(!confirm("Удалить настройку "+name+"?"))return;
+ try{
+  const r=await fetch(API+"/api/admin/settings/"+encodeURIComponent(name),{
+   method:"DELETE",
+   headers:authHeaders()
+  });
+  const d=await r.json();
+  if(!r.ok)throw Error(d.error||"Ошибка удаления");
+  toast("Настройка удалена");
+  await loadSettings();
+ }catch(e){
+  $("ownerMessage").textContent=e.message;
+ }
+}
+
+$("claimOwner").onclick=async()=>{
+ const code=$("ownerCode").value.trim();
+ if(!code){
+  toast("Введи код активации");
+  return;
+ }
+ $("claimOwner").disabled=true;
+ $("ownerMessage").textContent="Проверка кода...";
+ try{
+  const r=await fetch(API+"/api/admin/claim-owner",{
+   method:"POST",
+   headers:{"Content-Type":"application/json",...authHeaders()},
+   body:JSON.stringify({code})
+  });
+  const d=await r.json();
+  if(!r.ok)throw Error(d.error||"Ошибка активации");
+  if(!d.user)throw Error("Сервер не вернул данные владельца");
+
+  user=d.user;
+  localStorage.setItem("geniusai_user",JSON.stringify(user));
+  $("ownerCode").value="";
+  updateAccount();
+  toast("OWNER активирован!");
+  await openOwnerPanel();
+ }catch(e){
+  $("ownerMessage").textContent=e.message;
+ }finally{
+  $("claimOwner").disabled=false;
+ }
+};
+
+async function testProvider(provider){
+ $("ownerMessage").textContent="Проверяем "+provider+"...";
+ try{
+  const r=await fetch(API+"/api/admin/test/"+provider,{
+   method:"POST",
+   headers:authHeaders()
+  });
+  const d=await r.json();
+  $("ownerMessage").textContent=d.message||d.error||"Проверка завершена";
+ }catch(e){
+  $("ownerMessage").textContent=e.message;
+ }
+}
+
+$("ownerBtn").onclick=()=>{
+ closeSidebar();
+ openOwnerPanel();
+};
+$("closeOwner").onclick=()=>$("ownerModal").classList.remove("open");
+$("testOpenRouter").onclick=()=>testProvider("openrouter");
+$("testGemini").onclick=()=>testProvider("gemini");
+
+/* =========================================
+   NORMAL APP EVENTS
+========================================= */
+
 $("sendBtn").onclick=sendMessage;
 $("prompt").addEventListener("keydown",e=>{
  if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMessage();}
@@ -563,7 +798,13 @@ $("prompt").addEventListener("input",e=>{
  e.target.style.height="auto";
  e.target.style.height=Math.min(e.target.scrollHeight,150)+"px";
 });
-$("newChat").onclick=()=>{imageMode=false;$("prompt").placeholder="Напишите GeniusAI...";$("status").textContent="";newChat();closeSidebar();};
+$("newChat").onclick=()=>{
+ imageMode=false;
+ $("prompt").placeholder="Напишите GeniusAI...";
+ $("status").textContent="";
+ newChat();
+ closeSidebar();
+};
 $("openSide").onclick=()=>$("sidebar").classList.add("open");
 $("closeSide").onclick=closeSidebar;
 $("plusBtn").onclick=()=>$("plusMenu").classList.toggle("open");
@@ -585,6 +826,7 @@ $("makeImage").onclick=()=>{
 };
 $("fileInput").onchange=e=>{addFile(e.target.files[0]);e.target.value="";};
 $("cameraInput").onchange=e=>{addFile(e.target.files[0]);e.target.value="";};
+
 $("micBtn").onclick=()=>{
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!SR){toast("Голосовой ввод не поддерживается");return;}
@@ -601,6 +843,7 @@ $("micBtn").onclick=()=>{
  recognition.onend=()=>{recognition=null;};
  recognition.start();
 };
+
 $("authSwitch").onclick=()=>{
  authMode=authMode==="login"?"register":"login";
  updateAuth();
@@ -608,7 +851,8 @@ $("authSwitch").onclick=()=>{
 $("authSubmit").onclick=authRequest;
 $("guestBtn").onclick=()=>$("authModal").classList.remove("open");
 $("logoutBtn").onclick=()=>{
- token="";user=null;
+ token="";
+ user=null;
  localStorage.removeItem("geniusai_token");
  localStorage.removeItem("geniusai_user");
  updateAccount();
@@ -652,34 +896,54 @@ $("moreBtn").onclick=()=>{
   save();render();renderHistory();
  }
  if(action==="clear"&&confirm("Удалить всю историю?")){
-  chats=[];currentId=null;save();newChat();
+  chats=[];
+  currentId=null;
+  save();
+  newChat();
  }
 };
+
+/* =========================================
+   STARTUP
+========================================= */
+
 updateAccount();
 if(!chats.length)newChat();
-else{currentId=chats[0].id;render();renderHistory();}
+else{
+ currentId=chats[0].id;
+ render();
+ renderHistory();
+}
+
 if(token){
  fetch(API+"/api/me",{headers:authHeaders()})
- .then(r=>{if(!r.ok)throw Error();return r.json();})
+ .then(r=>{
+  if(!r.ok)throw Error();
+  return r.json();
+ })
  .then(d=>{
   user=d.user;
   localStorage.setItem("geniusai_user",JSON.stringify(user));
   updateAccount();
+  loadOwnerPanel();
  })
  .catch(()=>{
-  token="";user=null;
+  token="";
+  user=null;
   localStorage.removeItem("geniusai_token");
   localStorage.removeItem("geniusai_user");
   updateAccount();
  });
 }
+
 if(window.lucide)lucide.createIcons();
- if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/service-worker.js")
-      .catch(error => console.error("PWA error:", error));
-  });
- }
+
+if("serviceWorker" in navigator){
+ window.addEventListener("load",()=>{
+  navigator.serviceWorker.register("/service-worker.js")
+   .catch(error=>console.error("PWA error:",error));
+ });
+}
 </script>
 </body>
 </html>
