@@ -94,6 +94,7 @@ button{cursor:pointer;color:inherit}
 .owner-setting input{margin:5px 0 10px}
 .owner-setting button{margin-top:5px}
 .owner-heading{margin:20px 0 8px}
+.live-active{color:#9de6a5!important;background:#18301d!important}
 @media(max-width:700px){
 .sidebar{position:fixed;top:0;bottom:0;left:0;transform:translateX(-110%);transition:.2s;box-shadow:10px 0 40px #000}
 .sidebar.open{transform:translateX(0)}
@@ -117,17 +118,12 @@ button{cursor:pointer;color:inherit}
  </div>
  <button class="sidebtn" id="newChat"><i data-lucide="plus"></i> Новый чат</button>
  <button class="sidebtn" id="searchChats"><i data-lucide="search"></i> Найти чат</button>
- <button class="sidebtn" id="ownerBtn" style="display:none">
-  <i data-lucide="shield-check"></i> Панель владельца
- </button>
+ <button class="sidebtn" id="ownerBtn" style="display:none"><i data-lucide="shield-check"></i> Панель владельца</button>
  <div class="section">ИСТОРИЯ</div>
  <div class="history" id="history"></div>
  <div class="account">
   <div class="avatar" id="accountAvatar">?</div>
-  <div class="account-info">
-   <b id="accountName">Гость</b>
-   <small id="accountStatus">Без аккаунта</small>
-  </div>
+  <div class="account-info"><b id="accountName">Гость</b><small id="accountStatus">Без аккаунта</small></div>
   <button class="iconbtn" id="accountBtn"><i data-lucide="user-round"></i></button>
  </div>
 </aside>
@@ -136,19 +132,15 @@ button{cursor:pointer;color:inherit}
  <header class="topbar">
   <div class="top-left">
    <button class="iconbtn" id="openSide"><i data-lucide="menu"></i></button>
-   <div>
-    <div class="top-title">GeniusAI</div>
-    <div class="model">AI Assistant</div>
-   </div>
+   <div><div class="top-title">GeniusAI</div><div class="model">AI Assistant</div></div>
   </div>
   <div class="top-right">
+   <button class="iconbtn" id="liveBtn" title="Голосовой диалог"><i data-lucide="radio"></i></button>
    <button class="iconbtn" id="exportChat" title="Экспорт"><i data-lucide="download"></i></button>
    <button class="iconbtn" id="moreBtn"><i data-lucide="ellipsis"></i></button>
   </div>
  </header>
- <section class="chat" id="chat">
-  <div class="messages" id="messages"></div>
- </section>
+ <section class="chat" id="chat"><div class="messages" id="messages"></div></section>
  <footer class="composer-wrap">
   <div class="composer">
    <div class="status" id="status"></div>
@@ -183,10 +175,7 @@ button{cursor:pointer;color:inherit}
   <input id="password" type="password" placeholder="Пароль" autocomplete="current-password">
   <div class="error" id="authError"></div>
   <button class="primary" id="authSubmit">Войти</button>
-  <p style="text-align:center">
-   <span id="switchText">Нет аккаунта?</span>
-   <span class="switch" id="authSwitch">Создать</span>
-  </p>
+  <p style="text-align:center"><span id="switchText">Нет аккаунта?</span> <span class="switch" id="authSwitch">Создать</span></p>
   <button class="sidebtn" id="guestBtn">Продолжить без аккаунта</button>
   <button class="sidebtn" id="logoutBtn" style="display:none">Выйти из аккаунта</button>
  </div>
@@ -217,42 +206,35 @@ button{cursor:pointer;color:inherit}
 <div class="toast" id="toast"></div>
 
 <script>
+"use strict";
+
 const API="https://geniusai-shgw.onrender.com";
 const $=id=>document.getElementById(id);
+const safeParse=(key,fallback)=>{
+ try{return JSON.parse(localStorage.getItem(key)||"null")??fallback}
+ catch{return fallback}
+};
 let token=localStorage.getItem("geniusai_token")||"";
-let user=JSON.parse(localStorage.getItem("geniusai_user")||"null");
-let chats=JSON.parse(localStorage.getItem("geniusai_chats_v8")||"[]");
-let currentId=null;
-let attachment=null;
-let busy=false;
-let imageMode=false;
-let recognition=null;
-let authMode="login";
+let user=safeParse("geniusai_user",null);
+let chats=safeParse("geniusai_chats_v8",[]);
+if(!Array.isArray(chats))chats=[];
+let currentId=null,attachment=null,busy=false,imageMode=false;
+let recognition=null,authMode="login",liveMode=false,liveListening=false;
+let liveTranscript="";
 
 function toast(message){
  $("toast").textContent=message;
  $("toast").style.display="block";
- setTimeout(()=>$("toast").style.display="none",2500);
+ clearTimeout(toast.timer);
+ toast.timer=setTimeout(()=>$("toast").style.display="none",2500);
 }
-function save(){
- localStorage.setItem("geniusai_chats_v8",JSON.stringify(chats));
-}
-function current(){
- return chats.find(c=>c.id===currentId);
-}
-function authHeaders(){
- return token?{"Authorization":"Bearer "+token}:{};
-}
-function closeSidebar(){
- $("sidebar").classList.remove("open");
-}
+function save(){localStorage.setItem("geniusai_chats_v8",JSON.stringify(chats))}
+function current(){return chats.find(c=>c.id===currentId)}
+function authHeaders(){return token?{"Authorization":"Bearer "+token}:{}}
+function closeSidebar(){$("sidebar").classList.remove("open")}
 function newChat(){
  const c={id:crypto.randomUUID(),title:"Новый чат",messages:[]};
- chats.unshift(c);
- currentId=c.id;
- save();
- render();
- renderHistory();
+ chats.unshift(c);currentId=c.id;save();render();renderHistory();
 }
 function updateAccount(){
  $("accountName").textContent=user?.username||"Гость";
@@ -260,11 +242,7 @@ function updateAccount(){
  $("accountAvatar").textContent=user?.username?.[0]?.toUpperCase()||"?";
  $("ownerBtn").style.display=token&&(user?.username?.toLowerCase()==="mehirbek"||user?.role==="OWNER")?"block":"none";
 }
-function openAuth(){
- authMode="login";
- updateAuth();
- $("authModal").classList.add("open");
-}
+function openAuth(){authMode="login";updateAuth();$("authModal").classList.add("open")}
 function updateAuth(){
  $("authTitle").textContent=authMode==="login"?"Войти в GeniusAI":"Создать аккаунт";
  $("authDescription").textContent=authMode==="login"?"Войди в свой аккаунт.":"Имя: 3–24 английских символа. Пароль: 8–128 символов.";
@@ -276,133 +254,84 @@ function updateAuth(){
  $("guestBtn").style.display=token?"none":"block";
 }
 function setUser(u,t){
- token=t;
- user=u;
+ token=t;user=u;
  localStorage.setItem("geniusai_token",token);
  localStorage.setItem("geniusai_user",JSON.stringify(user));
- updateAccount();
- $("authModal").classList.remove("open");
- toast("Аккаунт готов!");
- loadOwnerPanel();
+ updateAccount();$("authModal").classList.remove("open");
+ toast("Аккаунт готов!");loadOwnerPanel();
 }
 async function authRequest(){
- const username=$("username").value.trim();
- const password=$("password").value;
+ const username=$("username").value.trim(),password=$("password").value;
  if(!/^[a-zA-Z0-9_]{3,24}$/.test(username)){
-  $("authError").textContent="Имя: 3–24 английских буквы, цифры или _.";
-  return;
+  $("authError").textContent="Имя: 3–24 английских буквы, цифры или _.";return;
  }
  if(password.length<8||password.length>128){
-  $("authError").textContent="Пароль должен содержать 8–128 символов.";
-  return;
+  $("authError").textContent="Пароль должен содержать 8–128 символов.";return;
  }
- $("authSubmit").disabled=true;
- $("authError").textContent="Подождите...";
+ $("authSubmit").disabled=true;$("authError").textContent="Подождите...";
  try{
   const response=await fetch(API+(authMode==="login"?"/api/login":"/api/register"),{
-   method:"POST",
-   headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({username,password})
+   method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password})
   });
   const data=await response.json();
   if(!response.ok)throw Error(data.error||"Ошибка аккаунта");
   if(!data.token||!data.user)throw Error("Сервер вернул неполный ответ.");
   setUser(data.user,data.token);
- }catch(error){
-  $("authError").textContent=error.message;
- }finally{
-  $("authSubmit").disabled=false;
- }
+ }catch(error){$("authError").textContent=error.message}
+ finally{$("authSubmit").disabled=false}
 }
 function esc(s){
  return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
 function markdown(text){
- let s=esc(text);
- let blocks=[];
+ let s=esc(text),blocks=[];
  s=s.replace(/```([\w-]*)\n?([\s\S]*?)```/g,(_,lang,code)=>{
-  blocks.push("<pre><code>"+code.trim()+"</code></pre>");
-  return "%%CODE"+(blocks.length-1)+"%%";
+  blocks.push("<pre><code>"+code.trim()+"</code></pre>");return "%%CODE"+(blocks.length-1)+"%%";
  });
  s=s.replace(/`([^`\n]+)`/g,"<code>$1</code>");
- s=s.replace(/^### (.+)$/gm,"<h3>$1</h3>");
- s=s.replace(/^## (.+)$/gm,"<h2>$1</h2>");
- s=s.replace(/^# (.+)$/gm,"<h1>$1</h1>");
- s=s.replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>");
- s=s.replace(/\*(.+?)\*/g,"<em>$1</em>");
+ s=s.replace(/^### (.+)$/gm,"<h3>$1</h3>").replace(/^## (.+)$/gm,"<h2>$1</h2>").replace(/^# (.+)$/gm,"<h1>$1</h1>");
+ s=s.replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/\*(.+?)\*/g,"<em>$1</em>");
  s=s.replace(/^[-•] (.+)$/gm,"<li>$1</li>");
  s=s.replace(/(<li>.*<\/li>\n?)+/g,m=>"<ul>"+m+"</ul>");
  s=s.split(/\n{2,}/).map(p=>/^(<h|<ul|<pre|%%CODE)/.test(p)?p:"<p>"+p.replace(/\n/g,"<br>")+"</p>").join("");
  return s.replace(/%%CODE(\d+)%%/g,(_,i)=>blocks[+i]);
 }
 function render(){
- const el=$("messages");
- const c=current();
+ const el=$("messages"),c=current();
  if(!c||!c.messages.length){
-  el.innerHTML=`<div class="welcome">
-  <img src="/geniusai-logo.png" alt="GeniusAI">
-  <h1>Чем могу помочь?</h1>
-  <p>Спроси что-нибудь или выбери подсказку.</p>
+  el.innerHTML=`<div class="welcome"><img src="/geniusai-logo.png" alt="GeniusAI">
+  <h1>Чем могу помочь?</h1><p>Спроси что-нибудь или выбери подсказку.</p>
   <div class="suggestions">
    <button class="suggestion" data-q="Объясни сложную тему простыми словами">Объясни сложную тему</button>
    <button class="suggestion" data-q="Придумай идею для проекта">Придумай идею для проекта</button>
    <button class="suggestion" data-q="Помоги написать текст">Помоги написать текст</button>
    <button class="suggestion" data-q="Расскажи интересный факт">Расскажи интересный факт</button>
   </div></div>`;
-  el.querySelectorAll("[data-q]").forEach(b=>b.onclick=()=>{
-   $("prompt").value=b.dataset.q;
-   sendMessage();
-  });
+  el.querySelectorAll("[data-q]").forEach(b=>b.onclick=()=>{$("prompt").value=b.dataset.q;sendMessage()});
   return;
  }
  el.innerHTML="";
- c.messages.forEach((m,i)=>{
-  const row=document.createElement("div");
-  row.className="row "+(m.role==="user"?"user":"ai");
-  const bubble=document.createElement("div");
-  bubble.className="bubble";
-  bubble.innerHTML=markdown(m.content);
+ c.messages.forEach(m=>{
+  const row=document.createElement("div");row.className="row "+(m.role==="user"?"user":"ai");
+  const bubble=document.createElement("div");bubble.className="bubble";bubble.innerHTML=markdown(m.content);
   if(m.image){
-   const img=document.createElement("img");
-   img.src=m.image;
-   img.style.cssText="display:block;max-width:220px;margin-top:8px";
-   bubble.append(img);
+   const img=document.createElement("img");img.src=m.image;img.style.cssText="display:block;max-width:220px;margin-top:8px";bubble.append(img);
   }
   if(m.imageUrl){
-   const img=document.createElement("img");
-   img.src=m.imageUrl;
-   img.style.cssText="display:block;max-width:100%;margin-top:12px";
-   bubble.append(img);
+   const img=document.createElement("img");img.src=m.imageUrl;img.style.cssText="display:block;max-width:100%;margin-top:12px";bubble.append(img);
+   const download=document.createElement("a");download.href=m.imageUrl;download.download="geniusai-image.png";download.textContent="Скачать изображение";download.style.cssText="display:block;margin-top:8px;color:#aaa";bubble.append(download);
   }
-  if(m.role==="user"){
-   row.append(bubble);
-  }else{
-   const avatar=document.createElement("div");
-   avatar.className="avatar";
-   avatar.innerHTML='<i data-lucide="brain"></i>';
-   const wrap=document.createElement("div");
-   wrap.style.flex="1";
-   const actions=document.createElement("div");
-   actions.className="actions";
-   const add=(label,fn)=>{
-    const b=document.createElement("button");
-    b.className="action";
-    b.textContent=label;
-    b.onclick=fn;
-    actions.append(b);
-   };
-   add("Копировать",async()=>{
-    await navigator.clipboard.writeText(m.content);
-    toast("Скопировано");
-   });
+  if(m.role==="user")row.append(bubble);
+  else{
+   const avatar=document.createElement("div");avatar.className="avatar";avatar.innerHTML='<i data-lucide="brain"></i>';
+   const wrap=document.createElement("div");wrap.style.flex="1";
+   const actions=document.createElement("div");actions.className="actions";
+   const add=(label,fn)=>{const b=document.createElement("button");b.className="action";b.textContent=label;b.onclick=fn;actions.append(b)};
+   add("Копировать",async()=>{try{await navigator.clipboard.writeText(m.content);toast("Скопировано")}catch{toast("Не удалось скопировать")}});
    add("Озвучить",()=>speak(m.content));
-   add(m.rating==="like"?"Убрать оценку":"Полезно",()=>{
-    m.rating=m.rating==="like"?"":"like";
-    save();render();
-   });
+   add(m.rating==="like"?"Убрать оценку":"Полезно",()=>{m.rating=m.rating==="like"?"":"like";save();render()});
    add("Поделиться",()=>shareText(m.content));
-   wrap.append(bubble,actions);
-   row.append(avatar,wrap);
+   wrap.append(bubble,actions);row.append(avatar,wrap);
   }
   el.append(row);
  });
@@ -410,26 +339,17 @@ function render(){
  $("chat").scrollTop=$("chat").scrollHeight;
 }
 function renderHistory(){
- const el=$("history");
- el.innerHTML="";
+ const el=$("history");el.innerHTML="";
  chats.forEach(c=>{
-  const row=document.createElement("div");
-  row.className="history-item";
-  const name=document.createElement("span");
-  name.className="history-name";
-  name.textContent=c.title;
-  name.onclick=()=>{
-   currentId=c.id;render();renderHistory();closeSidebar();
-  };
-  const menu=document.createElement("button");
-  menu.className="iconbtn";
-  menu.textContent="⋯";
+  const row=document.createElement("div");row.className="history-item";
+  const name=document.createElement("span");name.className="history-name";name.textContent=c.title;
+  name.onclick=()=>{currentId=c.id;render();renderHistory();closeSidebar()};
+  const menu=document.createElement("button");menu.className="iconbtn";menu.textContent="⋯";
   menu.onclick=e=>{
-   e.stopPropagation();
-   const choice=prompt("Напиши: rename или delete");
+   e.stopPropagation();const choice=prompt("Напиши: rename или delete");
    if(choice==="rename"){
     const n=prompt("Новое название",c.title);
-    if(n&&n.trim()){c.title=n.trim();save();renderHistory();}
+    if(n&&n.trim()){c.title=n.trim();save();renderHistory()}
    }
    if(choice==="delete"&&confirm("Удалить этот чат?")){
     chats=chats.filter(x=>x.id!==c.id);
@@ -438,60 +358,46 @@ function renderHistory(){
     save();render();renderHistory();
    }
   };
-  row.append(name,menu);
-  el.append(row);
+  row.append(name,menu);el.append(row);
  });
 }
 function speak(text){
- if(!("speechSynthesis" in window)){toast("Озвучка не поддерживается");return;}
+ if(!("speechSynthesis" in window)){toast("Озвучка не поддерживается");return}
  speechSynthesis.cancel();
  const u=new SpeechSynthesisUtterance(text);
- u.lang="ru-RU";
+ u.lang=detectSpeechLanguage(text);
+ u.onend=()=>{if(liveMode)startLiveListening()};
  speechSynthesis.speak(u);
 }
+function detectSpeechLanguage(text){
+ if(/[ўқғҳЎҚҒҲ]/.test(text))return "uz-UZ";
+ if(/[а-яёА-ЯЁ]/.test(text))return "ru-RU";
+ if(/\b(the|and|what|how|hello|please|you)\b/i.test(text))return "en-US";
+ return getSpeechLanguage();
+}
 async function shareText(text){
- if(navigator.share){
-  try{await navigator.share({title:"GeniusAI",text});}catch{}
- }else{
-  await navigator.clipboard.writeText(text);
-  toast("Скопировано");
- }
+ if(navigator.share){try{await navigator.share({title:"GeniusAI",text})}catch{}}
+ else{try{await navigator.clipboard.writeText(text);toast("Скопировано")}catch{toast("Не удалось скопировать")}}
 }
 async function sendMessage(){
  if(busy)return;
- if(imageMode){
-  await generateImage();
-  return;
- }
- const input=$("prompt");
- const message=input.value.trim();
+ if(imageMode){await generateImage();return}
+ const input=$("prompt"),message=input.value.trim();
  if(!message&&!attachment)return;
- if(!token){openAuth();toast("Сначала войди в аккаунт");return;}
+ if(!token){openAuth();toast("Сначала войди в аккаунт");return}
  if(!current())newChat();
- const c=current();
- const img=attachment;
+ const c=current(),img=attachment;
  c.messages.push({role:"user",content:message||"Посмотри изображение.",image:img});
  if(c.messages.length===1)c.title=(message||"Новое изображение").slice(0,35);
- input.value="";
- input.style.height="auto";
- attachment=null;
- $("preview").textContent="";
- save();render();
- busy=true;
- $("sendBtn").innerHTML='<i data-lucide="square"></i>';
- $("status").textContent="GeniusAI отвечает...";
+ input.value="";input.style.height="auto";attachment=null;$("preview").textContent="";
+ save();render();busy=true;
+ $("sendBtn").innerHTML='<i data-lucide="square"></i>';$("status").textContent="GeniusAI отвечает...";
  if(window.lucide)lucide.createIcons();
- const controller=new AbortController();
- const timer=setTimeout(()=>controller.abort(),125000);
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),125000);
  try{
   const response=await fetch(API+"/api/chat",{
-   method:"POST",
-   headers:{"Content-Type":"application/json",...authHeaders()},
-   body:JSON.stringify({
-    message,
-    history:c.messages.slice(0,-1).map(m=>({role:m.role,content:m.content})),
-    image:img
-   }),
+   method:"POST",headers:{"Content-Type":"application/json",...authHeaders()},
+   body:JSON.stringify({message,history:c.messages.slice(0,-1).map(m=>({role:m.role,content:m.content})),image:img}),
    signal:controller.signal
   });
   const data=await response.json();
@@ -500,293 +406,146 @@ async function sendMessage(){
  }catch(error){
   c.messages.push({role:"assistant",content:"Ошибка: "+(error.name==="AbortError"?"Сервер не ответил вовремя.":error.message)});
  }finally{
-  clearTimeout(timer);
-  busy=false;
-  $("sendBtn").innerHTML='<i data-lucide="arrow-up"></i>';
-  $("status").textContent="";
-  save();render();if(window.lucide)lucide.createIcons();
+  clearTimeout(timer);busy=false;$("sendBtn").innerHTML='<i data-lucide="arrow-up"></i>';
+  $("status").textContent="";save();render();if(window.lucide)lucide.createIcons();
+  if(liveMode){
+   const last=c.messages[c.messages.length-1];
+   if(last?.role==="assistant")speak(last.content);
+  }
  }
 }
 async function generateImage(){
  const promptText=$("prompt").value.trim();
  if(busy)return;
- if(!promptText){
-  toast("Напиши описание изображения");
-  $("prompt").focus();
-  return;
- }
- if(!token){
-  openAuth();
-  toast("Сначала войди в аккаунт");
-  return;
- }
+ if(!promptText){toast("Напиши описание изображения");$("prompt").focus();return}
+ if(!token){openAuth();toast("Сначала войди в аккаунт");return}
  if(!current())newChat();
  const c=current();
  c.messages.push({role:"user",content:"Создай изображение: "+promptText});
  if(c.messages.length===1)c.title=promptText.slice(0,35);
- $("prompt").value="";
- $("prompt").style.height="auto";
- imageMode=false;
- $("prompt").placeholder="Напишите GeniusAI...";
- save();
- render();
- busy=true;
- $("sendBtn").disabled=true;
- $("status").textContent="GeniusAI создаёт изображение...";
+ $("prompt").value="";$("prompt").style.height="auto";imageMode=false;$("prompt").placeholder="Напишите GeniusAI...";
+ save();render();busy=true;$("sendBtn").disabled=true;$("status").textContent="GeniusAI создаёт изображение...";
  try{
   const response=await fetch(API+"/api/generate-image",{
-   method:"POST",
-   headers:{"Content-Type":"application/json",...authHeaders()},
+   method:"POST",headers:{"Content-Type":"application/json",...authHeaders()},
    body:JSON.stringify({prompt:promptText})
   });
-  let imageUrl="";
-  const contentType=response.headers.get("content-type")||"";
+  let imageUrl="";const contentType=response.headers.get("content-type")||"";
   if(contentType.startsWith("image/")){
    const blob=await response.blob();
    imageUrl=await new Promise((resolve,reject)=>{
-    const reader=new FileReader();
-    reader.onload=()=>resolve(reader.result);
-    reader.onerror=()=>reject(new Error("Не удалось прочитать изображение"));
-    reader.readAsDataURL(blob);
+    const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error("Не удалось прочитать изображение"));reader.readAsDataURL(blob);
    });
   }else{
    const data=await response.json();
-   if(!response.ok)throw new Error(data.error||"Ошибка генерации");
+   if(!response.ok)throw Error(data.error||"Ошибка генерации");
    imageUrl=data.image||data.imageUrl||data.url||data.result||"";
-   if(imageUrl&&typeof imageUrl==="object"){
-    imageUrl=imageUrl.url||imageUrl.image||"";
-   }
+   if(imageUrl&&typeof imageUrl==="object")imageUrl=imageUrl.url||imageUrl.image||"";
   }
-  if(!response.ok)throw new Error("Ошибка сервера генерации");
-  if(!imageUrl)throw new Error("Сервер не вернул изображение");
+  if(!response.ok)throw Error("Ошибка сервера генерации");
+  if(!imageUrl)throw Error("Сервер не вернул изображение");
   c.messages.push({role:"assistant",content:"Готово! Изображение создано.",imageUrl});
- }catch(error){
-  c.messages.push({role:"assistant",content:"Не удалось создать изображение: "+error.message});
- }finally{
-  busy=false;
-  $("sendBtn").disabled=false;
-  $("status").textContent="";
-  save();
-  render();
- }
+ }catch(error){c.messages.push({role:"assistant",content:"Не удалось создать изображение: "+error.message})}
+ finally{busy=false;$("sendBtn").disabled=false;$("status").textContent="";save();render()}
 }
 function addFile(file){
  if(!file)return;
  if(file.type.startsWith("image/")){
-  const reader=new FileReader();
-  reader.onload=()=>{
-   attachment=reader.result;
-   $("preview").textContent="Фото прикреплено: "+file.name;
-  };
-  reader.readAsDataURL(file);
+  const reader=new FileReader();reader.onload=()=>{attachment=reader.result;$("preview").textContent="Фото прикреплено: "+file.name};reader.readAsDataURL(file);
  }else if(file.type==="text/plain"){
-  const reader=new FileReader();
-  reader.onload=()=>{$("prompt").value+="\n\n"+reader.result;};
-  reader.readAsText(file);
- }else{
-  toast("Поддерживаются изображения и TXT-файлы");
- }
+  const reader=new FileReader();reader.onload=()=>{$("prompt").value+="\n\n"+reader.result};reader.readAsText(file);
+ }else toast("Поддерживаются изображения и TXT-файлы");
 }
 
-/* OWNER PANEL AND ENVIRONMENT MANAGER */
+/* OWNER PANEL */
 
 async function loadOwnerPanel(){
- if(!token){
-  $("ownerBtn").style.display="none";
-  return;
- }
+ if(!token){$("ownerBtn").style.display="none";return}
  try{
   const r=await fetch(API+"/api/admin/owner-status",{headers:authHeaders()});
   if(!r.ok)return;
   const d=await r.json();
   $("ownerBtn").style.display=user?.username?.toLowerCase()==="mehirbek"||user?.role==="OWNER"?"block":"none";
   if(d.ownerActivated&&user?.role!=="OWNER")$("ownerBtn").style.display="none";
- }catch(e){
-  console.error("Owner status:",e);
- }
+ }catch(e){console.error("Owner status:",e)}
 }
 async function openOwnerPanel(){
- if(!token){
-  toast("Сначала войди в аккаунт");
-  openAuth();
-  return;
- }
- $("ownerModal").classList.add("open");
- $("ownerMessage").textContent="";
- $("ownerActivation").style.display="block";
- $("ownerSettings").style.display="none";
+ if(!token){toast("Сначала войди в аккаунт");openAuth();return}
+ $("ownerModal").classList.add("open");$("ownerMessage").textContent="";
+ $("ownerActivation").style.display="block";$("ownerSettings").style.display="none";
  try{
-  const r=await fetch(API+"/api/admin/owner-status",{headers:authHeaders()});
-  const d=await r.json();
+  const r=await fetch(API+"/api/admin/owner-status",{headers:authHeaders()}),d=await r.json();
   if(!r.ok)throw Error(d.error||"Ошибка доступа");
   if(user?.role==="OWNER"){
-   $("ownerActivation").style.display="none";
-   $("ownerSettings").style.display="block";
-   await loadSettings();
-  }else if(d.ownerActivated){
-   $("ownerActivation").style.display="none";
-   $("ownerMessage").textContent="Владелец уже активирован.";
-  }
- }catch(e){
-  $("ownerMessage").textContent=e.message;
- }
+   $("ownerActivation").style.display="none";$("ownerSettings").style.display="block";await loadSettings();
+  }else if(d.ownerActivated){$("ownerActivation").style.display="none";$("ownerMessage").textContent="Владелец уже активирован."}
+ }catch(e){$("ownerMessage").textContent=e.message}
 }
 async function loadSettings(){
- const el=$("settingsList");
- el.innerHTML="Загрузка настроек...";
+ const el=$("settingsList");el.innerHTML="Загрузка настроек...";
  try{
-  const r=await fetch(API+"/api/admin/settings",{headers:authHeaders()});
-  const d=await r.json();
+  const r=await fetch(API+"/api/admin/settings",{headers:authHeaders()}),d=await r.json();
   if(!r.ok)throw Error(d.error||"Не удалось загрузить настройки");
   el.innerHTML="";
   (d.settings||[]).forEach(s=>{
-   const box=document.createElement("div");
-   box.className="owner-setting";
-   const label=document.createElement("label");
-   label.textContent=s.name;
+   const box=document.createElement("div");box.className="owner-setting";
+   const label=document.createElement("label");label.textContent=s.name;
    const input=document.createElement("input");
    input.placeholder=s.secret?(s.configured?"Настроено — введи новый ключ для замены":"Вставь API-ключ"):"Введи значение";
-   input.value=s.secret?"":(s.value||"");
-   input.autocomplete="off";
-   const status=document.createElement("p");
-   status.textContent=s.configured?"✓ Настроено":"Не настроено";
-   const saveBtn=document.createElement("button");
-   saveBtn.className="sidebtn";
-   saveBtn.textContent="Сохранить";
-   saveBtn.onclick=()=>saveSetting(s.name,input.value);
-   const deleteBtn=document.createElement("button");
-   deleteBtn.className="sidebtn";
-   deleteBtn.textContent="Удалить настройку";
-   deleteBtn.onclick=()=>deleteSetting(s.name);
-   box.append(label,input,status,saveBtn,deleteBtn);
-   el.append(box);
+   input.value=s.secret?"":(s.value||"");input.autocomplete="off";
+   const status=document.createElement("p");status.textContent=s.configured?"✓ Настроено":"Не настроено";
+   const saveBtn=document.createElement("button");saveBtn.className="sidebtn";saveBtn.textContent="Сохранить";saveBtn.onclick=()=>saveSetting(s.name,input.value);
+   const deleteBtn=document.createElement("button");deleteBtn.className="sidebtn";deleteBtn.textContent="Удалить настройку";deleteBtn.onclick=()=>deleteSetting(s.name);
+   box.append(label,input,status,saveBtn,deleteBtn);el.append(box);
   });
   if(!d.settings?.length)el.textContent="Настройки не найдены.";
- }catch(e){
-  el.textContent=e.message;
- }
+ }catch(e){el.textContent=e.message}
 }
 async function saveSetting(name,value){
- if(!value.trim()){
-  toast("Введи значение");
-  return;
- }
+ if(!value.trim()){toast("Введи значение");return}
  try{
   const r=await fetch(API+"/api/admin/settings",{
-   method:"PUT",
-   headers:{"Content-Type":"application/json",...authHeaders()},
-   body:JSON.stringify({name,value})
+   method:"PUT",headers:{"Content-Type":"application/json",...authHeaders()},body:JSON.stringify({name,value})
   });
-  const d=await r.json();
-  if(!r.ok)throw Error(d.error||"Ошибка сохранения");
-  toast("Настройка сохранена");
-  await loadSettings();
- }catch(e){
-  $("ownerMessage").textContent=e.message;
- }
+  const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка сохранения");
+  toast("Настройка сохранена");await loadSettings();
+ }catch(e){$("ownerMessage").textContent=e.message}
 }
 async function deleteSetting(name){
  if(!confirm("Удалить настройку "+name+"?"))return;
  try{
-  const r=await fetch(API+"/api/admin/settings/"+encodeURIComponent(name),{
-   method:"DELETE",
-   headers:authHeaders()
-  });
-  const d=await r.json();
-  if(!r.ok)throw Error(d.error||"Ошибка удаления");
-  toast("Настройка удалена");
-  await loadSettings();
- }catch(e){
-  $("ownerMessage").textContent=e.message;
- }
+  const r=await fetch(API+"/api/admin/settings/"+encodeURIComponent(name),{method:"DELETE",headers:authHeaders()});
+  const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка удаления");
+  toast("Настройка удалена");await loadSettings();
+ }catch(e){$("ownerMessage").textContent=e.message}
 }
 $("claimOwner").onclick=async()=>{
- const code=$("ownerCode").value.trim();
- if(!code){toast("Введи код активации");return;}
- $("claimOwner").disabled=true;
- $("ownerMessage").textContent="Проверка кода...";
+ const code=$("ownerCode").value.trim();if(!code){toast("Введи код активации");return}
+ $("claimOwner").disabled=true;$("ownerMessage").textContent="Проверка кода...";
  try{
   const r=await fetch(API+"/api/admin/claim-owner",{
-   method:"POST",
-   headers:{"Content-Type":"application/json",...authHeaders()},
-   body:JSON.stringify({code})
+   method:"POST",headers:{"Content-Type":"application/json",...authHeaders()},body:JSON.stringify({code})
   });
-  const d=await r.json();
-  if(!r.ok)throw Error(d.error||"Ошибка активации");
+  const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка активации");
   if(!d.user)throw Error("Сервер не вернул данные владельца");
-  user=d.user;
-  localStorage.setItem("geniusai_user",JSON.stringify(user));
-  $("ownerCode").value="";
-  updateAccount();
-  toast("OWNER активирован!");
-  await openOwnerPanel();
- }catch(e){
-  $("ownerMessage").textContent=e.message;
- }finally{
-  $("claimOwner").disabled=false;
- }
+  user=d.user;localStorage.setItem("geniusai_user",JSON.stringify(user));$("ownerCode").value="";
+  updateAccount();toast("OWNER активирован!");await openOwnerPanel();
+ }catch(e){$("ownerMessage").textContent=e.message}
+ finally{$("claimOwner").disabled=false}
 };
 async function testProvider(provider){
  $("ownerMessage").textContent="Проверяем "+provider+"...";
  try{
-  const r=await fetch(API+"/api/admin/test/"+provider,{
-   method:"POST",
-   headers:authHeaders()
-  });
-  const d=await r.json();
-  $("ownerMessage").textContent=d.message||d.error||"Проверка завершена";
- }catch(e){
-  $("ownerMessage").textContent=e.message;
- }
+  const r=await fetch(API+"/api/admin/test/"+provider,{method:"POST",headers:authHeaders()});
+  const d=await r.json();$("ownerMessage").textContent=d.message||d.error||"Проверка завершена";
+ }catch(e){$("ownerMessage").textContent=e.message}
 }
-$("ownerBtn").onclick=()=>{
- closeSidebar();
- openOwnerPanel();
-};
+$("ownerBtn").onclick=()=>{closeSidebar();openOwnerPanel()};
 $("closeOwner").onclick=()=>$("ownerModal").classList.remove("open");
 $("testOpenRouter").onclick=()=>testProvider("openrouter");
 $("testGemini").onclick=()=>testProvider("gemini");
 
-/* NORMAL APP EVENTS */
-
-$("sendBtn").onclick=sendMessage;
-$("prompt").addEventListener("keydown",e=>{
- if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMessage();}
-});
-$("prompt").addEventListener("input",e=>{
- e.target.style.height="auto";
- e.target.style.height=Math.min(e.target.scrollHeight,150)+"px";
-});
-$("newChat").onclick=()=>{
- imageMode=false;
- $("prompt").placeholder="Напишите GeniusAI...";
- $("status").textContent="";
- newChat();
- closeSidebar();
-};
-$("openSide").onclick=()=>$("sidebar").classList.add("open");
-$("closeSide").onclick=closeSidebar;
-$("plusBtn").onclick=()=>$("plusMenu").classList.toggle("open");
-$("chooseFile").onclick=()=>$("fileInput").click();
-$("takePhoto").onclick=()=>$("cameraInput").click();
-$("makeImage").onclick=()=>{
- $("plusMenu").classList.remove("open");
- imageMode=!imageMode;
- if(imageMode){
-  $("prompt").placeholder="Опиши изображение, которое нужно создать...";
-  $("status").textContent="Режим создания изображения включён";
-  $("prompt").focus();
-  toast("Режим создания изображения включён");
- }else{
-  $("prompt").placeholder="Напишите GeniusAI...";
-  $("status").textContent="";
-  toast("Режим изображения выключен");
- }
-};
-$("fileInput").onchange=e=>{addFile(e.target.files[0]);e.target.value="";};
-$("cameraInput").onchange=e=>{addFile(e.target.files[0]);e.target.value="";};
-
-/* VOICE INPUT + VOICE IMAGE GENERATION */
+/* VOICE INPUT AND HANDS-FREE VOICE DIALOG */
 
 function getSpeechLanguage(){
  const lang=(navigator.language||"ru").toLowerCase();
@@ -803,118 +562,131 @@ function extractImageCommand(text){
   /^(?:илтимос,?\s*)?(?:расм\s+ярат(?:иб\s+бер)?|расм\s+чиз(?:иб\s+бер)?|чизиб\s+бер|яратиб\s+бер)\s*/i
  ];
  for(const command of commands){
-  if(command.test(value)){
-   const description=value.replace(command,"").trim();
-   return description||null;
-  }
+  if(command.test(value)){const description=value.replace(command,"").trim();return description||null}
  }
  return null;
 }
-$("micBtn").onclick=()=>{
+function stopRecognition(){
+ if(recognition){try{recognition.onend=null;recognition.stop()}catch{}recognition=null}
+ liveListening=false;
+}
+function startLiveListening(){
+ if(!liveMode||busy||liveListening)return;
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){
-  toast("Голосовой ввод не поддерживается");
-  return;
- }
- if(recognition){
-  recognition.stop();
-  return;
- }
- const rec=new SR();
- recognition=rec;
- rec.lang=getSpeechLanguage();
- rec.interimResults=true;
- rec.continuous=false;
- let transcript="";
+ if(!SR){toast("Голосовой ввод не поддерживается");stopLive();return}
+ const rec=new SR();recognition=rec;liveListening=true;liveTranscript="";
+ rec.lang=getSpeechLanguage();rec.interimResults=true;rec.continuous=false;
+ $("status").textContent="Голосовой диалог: слушаю...";
+ $("liveBtn").classList.add("live-active");
  rec.onresult=e=>{
-  transcript="";
-  for(let i=0;i<e.results.length;i++){
-   transcript+=e.results[i][0].transcript;
-  }
-  $("prompt").value=transcript;
+  liveTranscript="";
+  for(let i=0;i<e.results.length;i++)liveTranscript+=e.results[i][0].transcript;
+  $("prompt").value=liveTranscript;
  };
  rec.onerror=()=>{
-  toast("Не удалось распознать речь");
+  liveListening=false;
+  if(liveMode){$("status").textContent="Не удалось распознать речь";setTimeout(()=>{if(liveMode)startLiveListening()},900)}
  };
  rec.onend=()=>{
   if(recognition===rec)recognition=null;
-  const spoken=transcript.trim();
-  if(!spoken)return;
+  liveListening=false;
+  const spoken=liveTranscript.trim();
+  if(!liveMode)return;
+  if(!spoken){setTimeout(()=>{if(liveMode)startLiveListening()},400);return}
   const imageDescription=extractImageCommand(spoken);
   if(imageDescription){
-   $("prompt").value=imageDescription;
-   toast("Голосовая команда: создаю изображение");
-   generateImage();
+   $("prompt").value=imageDescription;imageMode=true;generateImage();
   }else{
-   $("prompt").value=spoken;
-   $("prompt").focus();
+   $("prompt").value=spoken;sendMessage();
   }
  };
- try{
-  rec.start();
-  toast("Слушаю...");
- }catch(error){
-  recognition=null;
-  toast("Не удалось включить микрофон");
+ try{rec.start()}catch{liveListening=false;toast("Не удалось включить микрофон")}
+}
+function stopLive(){
+ liveMode=false;liveListening=false;stopRecognition();
+ if("speechSynthesis" in window)speechSynthesis.cancel();
+ $("liveBtn").classList.remove("live-active");
+ $("status").textContent="";
+ toast("Голосовой диалог выключен");
+}
+function toggleLive(){
+ if(liveMode){stopLive();return}
+ if(!token){openAuth();toast("Для голосового диалога войди в аккаунт");return}
+ if(!(window.SpeechRecognition||window.webkitSpeechRecognition)){
+  toast("Браузер не поддерживает голосовой ввод");return
  }
+ liveMode=true;$("liveBtn").classList.add("live-active");
+ toast("Голосовой диалог включён");
+ startLiveListening();
+}
+$("liveBtn").onclick=toggleLive;
+$("micBtn").onclick=()=>{
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){toast("Голосовой ввод не поддерживается");return}
+ if(recognition){stopRecognition();toast("Прослушивание остановлено");return}
+ const rec=new SR();recognition=rec;rec.lang=getSpeechLanguage();rec.interimResults=true;rec.continuous=false;
+ let transcript="";
+ rec.onresult=e=>{transcript="";for(let i=0;i<e.results.length;i++)transcript+=e.results[i][0].transcript;$("prompt").value=transcript};
+ rec.onerror=()=>toast("Не удалось распознать речь");
+ rec.onend=()=>{
+  if(recognition===rec)recognition=null;
+  const spoken=transcript.trim();if(!spoken)return;
+  const imageDescription=extractImageCommand(spoken);
+  if(imageDescription){$("prompt").value=imageDescription;imageMode=true;generateImage()}
+  else{$("prompt").value=spoken;$("prompt").focus()}
+ };
+ try{rec.start();toast("Слушаю...")}catch{recognition=null;toast("Не удалось включить микрофон")}
 };
 
-$("authSwitch").onclick=()=>{
- authMode=authMode==="login"?"register":"login";
- updateAuth();
+/* APP EVENTS */
+
+$("sendBtn").onclick=sendMessage;
+$("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMessage()}});
+$("prompt").addEventListener("input",e=>{e.target.style.height="auto";e.target.style.height=Math.min(e.target.scrollHeight,150)+"px"});
+$("newChat").onclick=()=>{imageMode=false;$("prompt").placeholder="Напишите GeniusAI...";$("status").textContent="";newChat();closeSidebar()};
+$("openSide").onclick=()=>$("sidebar").classList.add("open");
+$("closeSide").onclick=closeSidebar;
+$("plusBtn").onclick=()=>$("plusMenu").classList.toggle("open");
+$("chooseFile").onclick=()=>$("fileInput").click();
+$("takePhoto").onclick=()=>$("cameraInput").click();
+$("makeImage").onclick=()=>{
+ $("plusMenu").classList.remove("open");imageMode=!imageMode;
+ if(imageMode){$("prompt").placeholder="Опиши изображение, которое нужно создать...";$("status").textContent="Режим создания изображения включён";$("prompt").focus();toast("Режим создания изображения включён")}
+ else{$("prompt").placeholder="Напишите GeniusAI...";$("status").textContent="";toast("Режим изображения выключен")}
 };
+$("fileInput").onchange=e=>{addFile(e.target.files[0]);e.target.value=""};
+$("cameraInput").onchange=e=>{addFile(e.target.files[0]);e.target.value=""};
+$("authSwitch").onclick=()=>{authMode=authMode==="login"?"register":"login";updateAuth()};
 $("authSubmit").onclick=authRequest;
 $("guestBtn").onclick=()=>$("authModal").classList.remove("open");
 $("logoutBtn").onclick=()=>{
- token="";
- user=null;
- localStorage.removeItem("geniusai_token");
- localStorage.removeItem("geniusai_user");
- updateAccount();
- $("authModal").classList.remove("open");
- toast("Вы вышли из аккаунта");
+ stopLive();token="";user=null;localStorage.removeItem("geniusai_token");localStorage.removeItem("geniusai_user");
+ updateAccount();$("authModal").classList.remove("open");toast("Вы вышли из аккаунта");
 };
-$("accountBtn").onclick=()=>{
- if(token){
-  if(confirm("Выйти из аккаунта?"))$("logoutBtn").click();
- }else openAuth();
-};
+$("accountBtn").onclick=()=>{if(token){if(confirm("Выйти из аккаунта?"))$("logoutBtn").click()}else openAuth()};
 $("searchChats").onclick=()=>{
- const q=prompt("Название чата:");
- if(!q)return;
+ const q=prompt("Название чата:");if(!q)return;
  const c=chats.find(x=>x.title.toLowerCase().includes(q.toLowerCase()));
- if(c){currentId=c.id;render();renderHistory();closeSidebar();}
- else toast("Чат не найден");
+ if(c){currentId=c.id;render();renderHistory();closeSidebar()}else toast("Чат не найден");
 };
 $("exportChat").onclick=()=>{
- const c=current();
- if(!c)return;
+ const c=current();if(!c)return;
  const blob=new Blob([JSON.stringify(c,null,2)],{type:"application/json"});
- const a=document.createElement("a");
- a.href=URL.createObjectURL(blob);
- a.download="geniusai-chat.json";
- a.click();
- URL.revokeObjectURL(a.href);
+ const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="geniusai-chat.json";a.click();URL.revokeObjectURL(a.href);
 };
 $("moreBtn").onclick=()=>{
- const c=current();
- if(!c)return;
+ const c=current();if(!c)return;
  const action=prompt("rename — переименовать\n delete — удалить\n clear — удалить всю историю");
  if(action==="rename"){
   const name=prompt("Новое название",c.title);
-  if(name&&name.trim()){c.title=name.trim();save();renderHistory();}
+  if(name&&name.trim()){c.title=name.trim();save();renderHistory()}
  }
  if(action==="delete"&&confirm("Удалить этот чат?")){
-  chats=chats.filter(x=>x.id!==c.id);
-  currentId=chats[0]?.id||null;
-  if(!currentId)newChat();
-  save();render();renderHistory();
+  chats=chats.filter(x=>x.id!==c.id);currentId=chats[0]?.id||null;
+  if(!currentId)newChat();save();render();renderHistory();
  }
  if(action==="clear"&&confirm("Удалить всю историю?")){
-  chats=[];
-  currentId=null;
-  save();
-  newChat();
+  chats=[];currentId=null;save();newChat();
  }
 };
 
@@ -922,37 +694,16 @@ $("moreBtn").onclick=()=>{
 
 updateAccount();
 if(!chats.length)newChat();
-else{
- currentId=chats[0].id;
- render();
- renderHistory();
-}
+else{currentId=chats[0].id;render();renderHistory()}
 if(token){
  fetch(API+"/api/me",{headers:authHeaders()})
- .then(r=>{
-  if(!r.ok)throw Error();
-  return r.json();
- })
- .then(d=>{
-  user=d.user;
-  localStorage.setItem("geniusai_user",JSON.stringify(user));
-  updateAccount();
-  loadOwnerPanel();
- })
- .catch(()=>{
-  token="";
-  user=null;
-  localStorage.removeItem("geniusai_token");
-  localStorage.removeItem("geniusai_user");
-  updateAccount();
- });
+ .then(r=>{if(!r.ok)throw Error();return r.json()})
+ .then(d=>{user=d.user;localStorage.setItem("geniusai_user",JSON.stringify(user));updateAccount();loadOwnerPanel()})
+ .catch(()=>{token="";user=null;localStorage.removeItem("geniusai_token");localStorage.removeItem("geniusai_user");updateAccount()});
 }
 if(window.lucide)lucide.createIcons();
 if("serviceWorker" in navigator){
- window.addEventListener("load",()=>{
-  navigator.serviceWorker.register("/service-worker.js")
-   .catch(error=>console.error("PWA error:",error));
- });
+ window.addEventListener("load",()=>{navigator.serviceWorker.register("/service-worker.js").catch(error=>console.error("PWA error:",error))});
 }
 </script>
 </body>
