@@ -1,4 +1,3 @@
-
 "use strict";
 
 const express = require("express");
@@ -591,7 +590,7 @@ app.get("/api/info", (req, res) => {
 
   res.json({
     name: "GeniusAI",
-    version: "3.2",
+    version: "3.3",
     status: "online",
 
     features: {
@@ -1686,7 +1685,30 @@ app.post(
 );
 
 // =============================================
-// 27. IMAGE GENERATION
+// 27. IMAGE PROMPT PROTECTION
+// =============================================
+
+function prepareImagePrompt(originalPrompt) {
+  const prompt = cleanText(originalPrompt, 2000);
+
+  return [
+    "Create exactly one image based on the user's description.",
+    "Follow the user's requested subject, objects, colors, background,",
+    "composition, and scene as accurately as possible.",
+    "Do not invent additional objects, people, animals, furniture,",
+    "windows, rooms, scenery, decorations, or text.",
+    "Do not change the main subject.",
+    "Do not reinterpret the user's request.",
+    "Do not add anything that was not requested.",
+    "If the user requests a simple background, keep it simple.",
+    "",
+    "USER DESCRIPTION:",
+    prompt
+  ].join(" ");
+}
+
+// =============================================
+// 28. IMAGE GENERATION
 // =============================================
 
 app.post(
@@ -1698,17 +1720,19 @@ app.post(
     try {
       const config = getAIConfig();
 
-      const prompt = cleanText(
+      const originalPrompt = cleanText(
         req.body?.prompt,
         2000
       );
 
-      if (!prompt) {
+      if (!originalPrompt) {
         return res.status(400).json({
           success: false,
           error: "Напиши описание изображения."
         });
       }
+
+      const prompt = prepareImagePrompt(originalPrompt);
 
       // OPENAI IMAGE
 
@@ -1747,6 +1771,7 @@ app.post(
           return res.status(502).json({
             success: false,
             error:
+              data.error?.message ||
               "OpenAI не смог создать изображение. Проверь API key, модель и доступ к API."
           });
         }
@@ -1757,6 +1782,7 @@ app.post(
           return res.json({
             success: true,
             provider: "OpenAI",
+            prompt: originalPrompt,
             image:
               "data:image/png;base64," +
               imageData.b64_json
@@ -1767,6 +1793,7 @@ app.post(
           return res.json({
             success: true,
             provider: "OpenAI",
+            prompt: originalPrompt,
             image: imageData.url
           });
         }
@@ -1777,7 +1804,7 @@ app.post(
         });
       }
 
-      // CLOUDFLARE FALLBACK
+      // CLOUDFLARE IMAGE
 
       if (config.imageURL) {
         const response = await fetch(
@@ -1789,7 +1816,9 @@ app.post(
               "Content-Type": "application/json"
             },
 
-            body: JSON.stringify({ prompt }),
+            body: JSON.stringify({
+              prompt
+            }),
 
             signal: AbortSignal.timeout(90000)
           }
@@ -1813,6 +1842,7 @@ app.post(
           return res.json({
             success: true,
             provider: "Cloudflare",
+            prompt: originalPrompt,
             image:
               `data:${type};base64,` +
               buffer.toString("base64")
@@ -1822,10 +1852,25 @@ app.post(
         if (type.includes("application/json")) {
           const data = await response.json();
 
+          const image =
+            data.image ||
+            data.imageUrl ||
+            data.url ||
+            data.result;
+
+          if (!image) {
+            return res.status(502).json({
+              success: false,
+              error: "Cloudflare не вернул изображение."
+            });
+          }
+
           return res.json({
+            ...data,
             success: true,
             provider: "Cloudflare",
-            ...data
+            prompt: originalPrompt,
+            image
           });
         }
 
@@ -1855,7 +1900,7 @@ app.post(
 );
 
 // =============================================
-// 28. ELEVENLABS TEXT TO SPEECH
+// 29. ELEVENLABS TEXT TO SPEECH
 // =============================================
 
 app.post(
@@ -1959,7 +2004,7 @@ app.post(
 );
 
 // =============================================
-// 29. TEXT READING
+// 30. TEXT READING
 // =============================================
 
 app.post("/api/read-text", auth, (req, res) => {
@@ -1982,7 +2027,7 @@ app.post("/api/read-text", auth, (req, res) => {
 });
 
 // =============================================
-// 30. ACCOUNT STATISTICS
+// 31. ACCOUNT STATISTICS
 // =============================================
 
 app.get("/api/account", auth, (req, res) => {
@@ -2006,7 +2051,7 @@ app.get("/api/account", auth, (req, res) => {
 });
 
 // =============================================
-// 31. SERVER STATUS
+// 32. SERVER STATUS
 // =============================================
 
 app.get("/api/status", (req, res) => {
@@ -2020,7 +2065,7 @@ app.get("/api/status", (req, res) => {
 });
 
 // =============================================
-// 32. NOT FOUND
+// 33. NOT FOUND
 // =============================================
 
 app.use((req, res) => {
@@ -2032,7 +2077,7 @@ app.use((req, res) => {
 });
 
 // =============================================
-// 33. GLOBAL ERROR HANDLER
+// 34. GLOBAL ERROR HANDLER
 // =============================================
 
 app.use((error, req, res, next) => {
@@ -2049,7 +2094,7 @@ app.use((error, req, res, next) => {
 });
 
 // =============================================
-// 34. CLEANUP
+// 35. CLEANUP
 // =============================================
 
 setInterval(() => {
@@ -2069,7 +2114,7 @@ setInterval(() => {
 }, 10 * 60 * 1000).unref();
 
 // =============================================
-// 35. START SERVER
+// 36. START SERVER
 // =============================================
 
 app.listen(PORT, "0.0.0.0", () => {
